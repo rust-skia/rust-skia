@@ -126,6 +126,7 @@
 #include "include/utils/SkCustomTypeface.h"
 #include "include/utils/SkNullCanvas.h"
 #include "include/utils/SkOrderedFontMgr.h"
+#include "include/utils/SkPaintFilterCanvas.h"
 #include "include/utils/SkParsePath.h"
 #include "include/utils/SkShadowUtils.h"
 #include "include/utils/SkTextUtils.h"
@@ -4467,6 +4468,35 @@ extern "C" void C_SkParsePath_ToSVGString(const SkPath* self, SkString* uninitia
 extern "C" bool C_SkParsePath_FromSVGString(const char* str, SkPath* out) {
     if (auto res = SkParsePath::FromSVGString(str)) { new (out) SkPath(); out->swap(*res); return true; }
     return false;
+}
+
+//
+// SkPaintFilterCanvas <-> Rust PaintFilter interop
+//
+
+class RustPaintFilterCanvas : public SkPaintFilterCanvas {
+    void *m_filter;
+    bool (*m_onFilter)(void *, SkPaint *);
+
+public:
+    RustPaintFilterCanvas(SkCanvas *target, void *filter, bool (*onFilter)(void *, SkPaint *)) :
+        SkPaintFilterCanvas(target),
+        m_filter(filter),
+        m_onFilter(onFilter)
+    {}
+
+protected:
+    bool onFilter(SkPaint &paint) const override {
+        return (this->m_onFilter)(this->m_filter, &paint);
+    }
+};
+
+extern "C" SkCanvas* C_RustPaintFilterCanvas_new(
+    SkCanvas *target,
+    void *filter,
+    bool (*onFilter)(void *, SkPaint *)
+) {
+    return new RustPaintFilterCanvas(target, filter, onFilter);
 }
 
 //
