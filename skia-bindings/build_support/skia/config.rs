@@ -301,6 +301,15 @@ pub fn build(
     let python = &prerequisites::locate_python3_cmd();
     println!("Python 3 found: {python:?}");
     let ninja = ninja_command.unwrap_or_else(ninja::exe_name);
+    // `skia/bin/fetch-gn` only supports Linux, macOS, and Windows.
+    // On FreeBSD, default to `gn` from `PATH` when `SKIA_GN_COMMAND` is not set.
+    let gn_command = gn_command.or_else(|| {
+        if cargo::host().system == "freebsd" {
+            Some(PathBuf::from("gn"))
+        } else {
+            None
+        }
+    });
 
     if !offline {
         println!("Synchronizing Skia dependencies");
