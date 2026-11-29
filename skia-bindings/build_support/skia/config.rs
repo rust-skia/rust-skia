@@ -306,13 +306,23 @@ pub fn build(
         println!("Synchronizing Skia dependencies");
         #[cfg(feature = "binary-cache")]
         crate::build_support::binary_cache::resolve_dependencies();
+        let mut git_sync_deps = Command::new(python);
+        // Explicitly providing `GIT_SYNC_DEPS_PATH` fixes a problem with `git-sync-deps`
+        // accidentally resolving an absolute directory for `GIT_SYNC_DEPS_PATH` when MingW
+        // Python 3 runs on Windows under MSys.
+        git_sync_deps
+            .env("GIT_SYNC_DEPS_PATH", "skia/DEPS")
+            .env("GIT_SYNC_DEPS_SKIP_EMSDK", "1");
+        // A build with its own gn binary skips `bin/fetch-gn`, which fails on hosts that Google
+        // publishes no gn binary for. `git-sync-deps` skips it for any non-empty value, even
+        // "0", so the variable is removed instead of set to a false value.
+        if gn_command.is_some() {
+            git_sync_deps.env("GIT_SYNC_DEPS_SKIP_FETCH_GN", "1");
+        } else {
+            git_sync_deps.env_remove("GIT_SYNC_DEPS_SKIP_FETCH_GN");
+        }
         assert!(
-            Command::new(python)
-                // Explicitly providing `GIT_SYNC_DEPS_PATH` fixes a problem with `git-sync-deps`
-                // accidentally resolving an absolute directory for `GIT_SYNC_DEPS_PATH` when MingW
-                // Python 3 runs on Windows under MSys.
-                .env("GIT_SYNC_DEPS_PATH", "skia/DEPS")
-                .env("GIT_SYNC_DEPS_SKIP_EMSDK", "1")
+            git_sync_deps
                 .arg("skia/tools/git-sync-deps")
                 .stdout(Stdio::inherit())
                 .stderr(Stdio::inherit())
