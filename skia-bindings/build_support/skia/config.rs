@@ -191,7 +191,10 @@ impl FinalBuildConfiguration {
                     .arg("skia_use_icu", yes())
                     .arg("skia_use_system_icu", yes_if(use_system_libraries))
                     .arg("skia_use_harfbuzz", yes())
-                    .arg("skia_pdf_subset_harfbuzz", yes())
+                    .arg(
+                        "skia_pdf_subset_harfbuzz",
+                        yes_if(features.pdf_subsets_fonts_with_harfbuzz()),
+                    )
                     .arg("skia_use_system_harfbuzz", yes_if(use_system_libraries))
                     .arg("skia_enable_skparagraph", yes());
                 // note: currently, tests need to be enabled, because modules/skparagraph is not
