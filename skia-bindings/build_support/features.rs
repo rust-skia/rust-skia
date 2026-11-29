@@ -107,6 +107,13 @@ impl Features {
         (self[feature::VULKAN] || self[feature::METAL]) && !self.has_gpu_engine()
     }
 
+    /// Skia's PDF backend embeds only the glyphs a document uses by subsetting its fonts with
+    /// HarfBuzz, which `textlayout` brings in. The GN arguments and the linked libraries both
+    /// follow this decision.
+    pub fn pdf_subsets_fonts_with_harfbuzz(&self) -> bool {
+        self[feature::PDF] && self[feature::TEXTLAYOUT]
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
