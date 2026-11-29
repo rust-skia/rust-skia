@@ -7,8 +7,8 @@ use super::prelude::*;
 pub struct Emscripten;
 
 impl PlatformDetails for Emscripten {
-    fn uses_freetype(&self) -> bool {
-        true
+    fn freetype_build(&self) -> FreeTypeBuild {
+        FreeTypeBuild::Always
     }
 
     fn provides_tools(&self) -> bool {

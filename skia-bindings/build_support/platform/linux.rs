@@ -6,8 +6,8 @@ use pkg_config;
 pub struct Linux;
 
 impl PlatformDetails for Linux {
-    fn uses_freetype(&self) -> bool {
-        true
+    fn freetype_build(&self) -> FreeTypeBuild {
+        FreeTypeBuild::Always
     }
 
     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder) {

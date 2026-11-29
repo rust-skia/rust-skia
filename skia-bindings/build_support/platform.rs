@@ -26,21 +26,39 @@ mod windows;
 ///
 /// It currently only checks for freetype dependent features.
 pub fn redundant_features(features: &Features, target: &Target) -> Features {
-    let mut redundant = Features::default();
+    use feature::{EMBED_FREETYPE, FREETYPE_ALONGSIDE_NATIVE, FREETYPE_WOFF2};
 
-    if !uses_freetype(target) {
-        for ft_specific in feature::FREETYPE_SPECIFIC {
-            if features[ft_specific] {
-                redundant += ft_specific
-            }
+    let ignored: &[&'static str] = match details(target).freetype_build() {
+        // FreeType is built anyway.
+        FreeTypeBuild::Always => &[FREETYPE_ALONGSIDE_NATIVE],
+        // FreeType next to a native font backend is always embedded.
+        FreeTypeBuild::Optional if builds_freetype_alongside_native(target, features) => {
+            &[EMBED_FREETYPE]
+        }
+        FreeTypeBuild::Optional => feature::FREETYPE_SPECIFIC,
+        FreeTypeBuild::Never => &[EMBED_FREETYPE, FREETYPE_WOFF2, FREETYPE_ALONGSIDE_NATIVE],
+    };
+
+    let mut redundant = Features::default();
+    for &name in ignored {
+        if features[name] {
+            redundant += name;
         }
     }
-
     redundant
 }
 
-pub fn uses_freetype(target: &Target) -> bool {
-    details(target).uses_freetype()
+/// Whether Skia is built with FreeType for the target and features.
+pub fn uses_freetype(target: &Target, features: &Features) -> bool {
+    details(target).freetype_build() == FreeTypeBuild::Always
+        || builds_freetype_alongside_native(target, features)
+}
+
+/// Whether `freetype-alongside-native` builds FreeType next to the native font backend of the
+/// target.
+pub fn builds_freetype_alongside_native(target: &Target, features: &Features) -> bool {
+    details(target).freetype_build() == FreeTypeBuild::Optional
+        && features[feature::FREETYPE_ALONGSIDE_NATIVE]
 }
 
 pub fn gn_args(config: &BuildConfiguration, mut builder: GnArgsBuilder) -> Vec<(String, String)> {
@@ -73,9 +91,23 @@ pub fn filter_features(
     details(target).filter_platform_features(use_system_libraries, features)
 }
 
+/// When a platform's Skia build includes FreeType, the font rasterizer that Linux, Android and
+/// WebAssembly use.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum FreeTypeBuild {
+    /// Skia renders text with FreeType.
+    Always,
+    /// The platform renders text natively, for example with CoreText or DirectWrite. The feature
+    /// `freetype-alongside-native` builds FreeType next to it, for `FontMgr::custom_empty()`.
+    Optional,
+    /// Skia is built without FreeType.
+    Never,
+}
+
 pub trait PlatformDetails {
-    /// We need this information relatively early on to help parameterizing GN.
-    fn uses_freetype(&self) -> bool;
+    /// The platform's FreeType policy, which decides `skia_use_freetype` and which FreeType
+    /// features are redundant.
+    fn freetype_build(&self) -> FreeTypeBuild;
 
     /// Whether the platform supplies its own compiler tools (`cc`/`cxx`/`ar`)
     /// through `gn_args`. When `true`, the default compiler tools derived from
@@ -280,7 +312,7 @@ impl BindgenArgsBuilder {
 
 pub mod prelude {
     pub use self::{cargo::Target, skia::BuildConfiguration};
-    pub use super::{BindgenArgsBuilder, GnArgsBuilder, PlatformDetails};
+    pub use super::{BindgenArgsBuilder, FreeTypeBuild, GnArgsBuilder, PlatformDetails};
     pub use crate::build_support::{cargo, clang, features::Features, features::feature, skia};
 
     pub fn quote(s: &str) -> String {

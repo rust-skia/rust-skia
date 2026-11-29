@@ -3,8 +3,8 @@ use super::{generic, linux, prelude::*};
 pub struct Musl;
 
 impl PlatformDetails for Musl {
-    fn uses_freetype(&self) -> bool {
-        true
+    fn freetype_build(&self) -> FreeTypeBuild {
+        FreeTypeBuild::Always
     }
 
     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder) {
