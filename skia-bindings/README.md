@@ -58,7 +58,11 @@ this, the executables used can be set using the following environment variables:
 | Variable             | Description                                                                                                | Default                                    |
 | -------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
 | `SKIA_NINJA_COMMAND` | The `ninja` command to run. It can be either a command name or an absolute path.                           | `ninja` by default, `ninja.exe` on Windows |
-| `SKIA_GN_COMMAND`    | The `gn` command to run. It can be either a command name or a path that starts at Skia's source directory. | `bin/gn`                                   |
+| `SKIA_GN_COMMAND`    | The `gn` command to run. It can be either a command name or a path that starts at Skia's source directory. | `bin/gn`, downloaded by the build          |
+
+Setting `SKIA_GN_COMMAND` also stops the build from downloading Google's prebuilt `gn`. That download
+fails on host CPUs that Google publishes no `gn` for, such as `armv8l`. Because nothing is downloaded,
+the command must name a `gn` that already exists.
 
 ### Changing the Skia source directory
 
