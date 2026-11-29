@@ -10,8 +10,8 @@ pub struct Android;
 const API_LEVEL: &str = "26";
 
 impl PlatformDetails for Android {
-    fn uses_freetype(&self) -> bool {
-        true
+    fn freetype_build(&self) -> FreeTypeBuild {
+        FreeTypeBuild::Always
     }
 
     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder) {

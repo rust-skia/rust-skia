@@ -216,7 +216,8 @@ impl FinalBuildConfiguration {
                 );
 
                 // Next to a native font backend, there is no system FreeType to use.
-                if features[feature::EMBED_FREETYPE] || features[feature::FREETYPE_ALONGSIDE_NATIVE]
+                if features[feature::EMBED_FREETYPE]
+                    || platform::builds_freetype_alongside_native(&build.target, &features)
                 {
                     builder.arg("skia_use_system_freetype2", no());
                 } else {

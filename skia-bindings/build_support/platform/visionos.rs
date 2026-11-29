@@ -11,8 +11,8 @@ pub struct VisionOs;
 const MIN_VISIONOS_VERSION: &str = "1.0";
 
 impl PlatformDetails for VisionOs {
-    fn uses_freetype(&self) -> bool {
-        false
+    fn freetype_build(&self) -> FreeTypeBuild {
+        FreeTypeBuild::Never
     }
 
     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder) {

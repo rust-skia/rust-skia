@@ -8,12 +8,8 @@ use super::{apple, prelude::*};
 pub struct MacOs;
 
 impl PlatformDetails for MacOs {
-    fn uses_freetype(&self) -> bool {
-        false
-    }
-
-    fn supports_freetype_alongside_native(&self) -> bool {
-        true
+    fn freetype_build(&self) -> FreeTypeBuild {
+        FreeTypeBuild::Optional
     }
 
     fn gn_args(&self, _config: &BuildConfiguration, builder: &mut GnArgsBuilder) {

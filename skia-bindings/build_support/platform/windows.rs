@@ -5,12 +5,8 @@ use super::prelude::*;
 pub struct Msvc;
 
 impl PlatformDetails for Msvc {
-    fn uses_freetype(&self) -> bool {
-        false
-    }
-
-    fn supports_freetype_alongside_native(&self) -> bool {
-        true
+    fn freetype_build(&self) -> FreeTypeBuild {
+        FreeTypeBuild::Optional
     }
 
     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder) {
@@ -83,12 +79,8 @@ impl PlatformDetails for Msvc {
 pub struct Generic;
 
 impl PlatformDetails for Generic {
-    fn uses_freetype(&self) -> bool {
-        false
-    }
-
-    fn supports_freetype_alongside_native(&self) -> bool {
-        true
+    fn freetype_build(&self) -> FreeTypeBuild {
+        FreeTypeBuild::Optional
     }
 
     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder) {
