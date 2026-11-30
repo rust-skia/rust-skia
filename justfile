@@ -81,6 +81,15 @@ chromium-deps-pins milestone:
 check-third-party-sources:
     python3 scripts/check-third-party-sources.py
 
+# Arguments replace the default cargo command, which compiles and links the skia-safe tests.
+# Cross-compile for FreeBSD on Linux against a FreeBSD sysroot, as the `freebsd-cross` workflow does.
+freebsd-cross *args:
+    scripts/freebsd-cross.sh {{ args }}
+
+# Run `freebsd-cross` in the Linux CI image with Docker, on a clone of the working tree.
+freebsd-cross-docker *args:
+    scripts/freebsd-cross-docker.sh {{ args }}
+
 # Verify the release commit, workflows/assets, binary downloads, and source builds.
 release-verify version previous commit remote="upstream":
     bash scripts/release.sh verify "{{ version }}" "{{ previous }}" "{{ commit }}" "{{ remote }}"

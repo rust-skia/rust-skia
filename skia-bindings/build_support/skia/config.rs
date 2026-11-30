@@ -6,6 +6,7 @@ use std::{
     process::{Command, Stdio},
 };
 
+use self::gn::Gn;
 use crate::build_support::{
     binaries_config, features,
     platform::{self, prelude::*},
@@ -113,7 +114,7 @@ impl FinalBuildConfiguration {
         // cross-compiling.
         let sysroot = cargo::env_var("SDKTARGETSYSROOT").or_else(|| cargo::env_var("SDKROOT"));
 
-        let mut builder = GnArgsBuilder::new(&build.target);
+        let mut builder = GnArgsBuilder::new(&build.target, sysroot.as_deref());
 
         let gn_args = {
             builder
@@ -301,6 +302,7 @@ pub fn build(
     let python = &prerequisites::locate_python3_cmd();
     println!("Python 3 found: {python:?}");
     let ninja = ninja_command.unwrap_or_else(ninja::exe_name);
+    let gn = Gn::resolve(gn_command);
 
     if !offline {
         println!("Synchronizing Skia dependencies");
@@ -317,11 +319,10 @@ pub fn build(
         // publishes no gn binary for (issue #1396). Any other build runs `skia/bin/gn`, so an
         // inherited skip variable is removed. `git-sync-deps` treats every non-empty value as
         // set, even "0".
-        if gn_command.is_some() {
-            git_sync_deps.env("GIT_SYNC_DEPS_SKIP_FETCH_GN", "1");
-        } else {
-            git_sync_deps.env_remove("GIT_SYNC_DEPS_SKIP_FETCH_GN");
-        }
+        match gn {
+            Gn::Provided(_) => git_sync_deps.env("GIT_SYNC_DEPS_SKIP_FETCH_GN", "1"),
+            Gn::Downloaded => git_sync_deps.env_remove("GIT_SYNC_DEPS_SKIP_FETCH_GN"),
+        };
         assert!(
             git_sync_deps
                 .arg("skia/tools/git-sync-deps")
@@ -338,7 +339,7 @@ pub fn build(
     #[cfg(feature = "wgpu")]
     crate::build_support::dawn::prepare(python, offline);
 
-    configure_skia(build, config, python, gn_command.as_deref());
+    configure_skia(build, config, python, &gn);
     build_skia(config, &ninja);
 }
 
@@ -347,7 +348,7 @@ pub fn configure_skia(
     build: &FinalBuildConfiguration,
     config: &binaries_config::BinariesConfiguration,
     python: &Path,
-    gn_command: Option<&Path>,
+    gn: &Gn,
 ) {
     let mut gn_args = build
         .gn_args
@@ -360,13 +361,10 @@ pub fn configure_skia(
         gn_args.push_str(format!(" {}", args.as_str()).as_str());
     }
 
-    let gn_command = gn_command
-        .map(|p| p.to_owned())
-        .unwrap_or_else(|| build.skia_source_dir.join("bin").join("gn"));
-
     println!("Skia args: {gn_args}");
 
-    let output = Command::new(gn_command)
+    let gn_command = gn.command(&build.skia_source_dir);
+    let output = Command::new(&gn_command)
         .args([
             "gen",
             config.output_directory.to_str().unwrap(),
@@ -378,7 +376,12 @@ pub fn configure_skia(
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
         .output()
-        .expect("gn error");
+        .unwrap_or_else(|error| {
+            panic!(
+                "Failed to run gn as {gn_command:?}: {error}. \
+                 Set `SKIA_GN_COMMAND` to the gn to run."
+            )
+        });
 
     assert!(
         output.status.code() == Some(0),
@@ -460,5 +463,41 @@ mod ninja {
             "ninja"
         }
         .into()
+    }
+}
+
+mod gn {
+    use std::path::{Path, PathBuf};
+
+    use crate::build_support::platform;
+
+    /// Where the `gn` binary that configures Skia comes from. Resolving it once decides both
+    /// whether `git-sync-deps` downloads gn and which binary runs `gn gen`.
+    #[derive(Debug)]
+    pub enum Gn {
+        /// `skia/bin/gn`, which `git-sync-deps` downloads through `bin/fetch-gn`.
+        Downloaded,
+        /// A gn command that the build environment supplies, so the download is skipped. It is
+        /// either a command name looked up in `PATH`, or a path, which resolves against Skia's
+        /// source directory when it is relative.
+        Provided(PathBuf),
+    }
+
+    impl Gn {
+        /// Resolves gn from `SKIA_GN_COMMAND`, or else from the build host's platform default.
+        pub fn resolve(env_command: Option<PathBuf>) -> Self {
+            match env_command.or_else(platform::host_gn_command) {
+                Some(command) => Self::Provided(command),
+                None => Self::Downloaded,
+            }
+        }
+
+        /// The binary that runs `gn gen`.
+        pub fn command(&self, skia_source_dir: &Path) -> PathBuf {
+            match self {
+                Self::Downloaded => skia_source_dir.join("bin").join("gn"),
+                Self::Provided(command) => command.clone(),
+            }
+        }
     }
 }
