@@ -26,10 +26,9 @@ impl PlatformDetails for FreeBsd {
         // Skia's ninja rules. The base system also ships `llvm-ar`, which can.
         builder.arg("ar", quote("llvm-ar"));
 
-        // FreeBSD ports install headers (fontconfig, GL, etc.) under `/usr/local/include`.
-        // Use `-idirafter` so `/usr/local/include` is searched after Skia's vendored
-        // `-isystem` third-party headers (e.g. zlib/libpng) and never shadows them.
-        builder.cflag("-idirafter/usr/local/include");
+        // `-idirafter` searches the ports headers after Skia's vendored `-isystem` third-party
+        // headers (e.g. zlib/libpng), so they never shadow them.
+        builder.cflags(PORTS_INCLUDE_FLAGS.map(String::from));
 
         // FreeBSD ports install the FreeType headers under `/usr/local/include/freetype2`.
         // Clang resolves `-I=` under `--sysroot` in a cross build but ignores it without one, so the
@@ -41,10 +40,18 @@ impl PlatformDetails for FreeBsd {
     }
 
     fn bindgen_args(&self, _target: &Target, builder: &mut BindgenArgsBuilder) {
-        builder.arg("-idirafter/usr/local/include");
+        builder.args(PORTS_INCLUDE_FLAGS.map(String::from));
     }
 
     fn link_libraries(&self, features: &Features) -> Vec<String> {
         linux::link_libraries_with_cpp_stdlib(features, "c++")
     }
 }
+
+/// The flags that add the headers of FreeBSD ports (fontconfig, GL, etc.) in
+/// `/usr/local/include`. Clang resolves the `=` form under `--sysroot` in a cross build and
+/// ignores it without one, where the plain form applies.
+const PORTS_INCLUDE_FLAGS: [&str; 2] = [
+    "-idirafter=/usr/local/include",
+    "-idirafter/usr/local/include",
+];
