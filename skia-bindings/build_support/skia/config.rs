@@ -363,7 +363,8 @@ pub fn configure_skia(
 
     println!("Skia args: {gn_args}");
 
-    let output = Command::new(gn.command(&build.skia_source_dir))
+    let gn_command = gn.command(&build.skia_source_dir);
+    let output = Command::new(&gn_command)
         .args([
             "gen",
             config.output_directory.to_str().unwrap(),
@@ -375,7 +376,12 @@ pub fn configure_skia(
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
         .output()
-        .expect("gn error");
+        .unwrap_or_else(|error| {
+            panic!(
+                "Failed to run gn as {gn_command:?}: {error}. \
+                 Set `SKIA_GN_COMMAND` to the gn to run."
+            )
+        });
 
     assert!(
         output.status.code() == Some(0),
