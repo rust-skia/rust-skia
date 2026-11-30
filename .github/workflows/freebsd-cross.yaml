@@ -10,6 +10,7 @@ on:
     paths:
       - 'skia-bindings/**'
       - 'scripts/freebsd-*'
+      - 'justfile'
       - '.github/workflows/freebsd-cross.yaml'
   schedule:
     - cron: '0 0 * * *'

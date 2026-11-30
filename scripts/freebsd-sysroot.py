@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 
 
@@ -24,8 +25,7 @@ def main():
     shutil.rmtree(partial, ignore_errors=True)
     os.makedirs(partial)
 
-    base = f"https://download.freebsd.org/releases/amd64/{release}-RELEASE/base.txz"
-    extract(base, partial, ["./lib", "./usr/include", "./usr/lib", "./usr/libdata"])
+    extract(base_url(release), partial, ["./lib", "./usr/include", "./usr/lib", "./usr/libdata"])
 
     major = release.split(".")[0]
     site = f"https://pkg.freebsd.org/FreeBSD:{major}:amd64/quarterly"
@@ -37,6 +37,25 @@ def main():
         print(f"freebsd-sysroot: added {name} {index[name]['version']}")
 
     os.rename(partial, root)
+
+
+def base_url(release):
+    """Returns the URL of a release's base set.
+
+    download.freebsd.org drops a release at its end of life. Its archive host serves no valid
+    HTTPS, so a missing release fails with the advice to move on to a supported one.
+    """
+    url = f"https://download.freebsd.org/releases/amd64/{release}-RELEASE/base.txz"
+    try:
+        urllib.request.urlopen(urllib.request.Request(url, method="HEAD")).close()
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            sys.exit(
+                f"freebsd-sysroot: FreeBSD {release} is gone from download.freebsd.org, probably at "
+                "its end of life. Set `release` in scripts/freebsd-cross.sh to a supported release."
+            )
+        raise
+    return url
 
 
 def read_index(site):
@@ -60,6 +79,7 @@ def with_dependencies(packages, index):
 
 
 def extract(url, directory, members):
+    """Unpacks the archive at `url` into `directory`, only `members` when the list is not empty."""
     # The download goes to a file because `bsdtar` cannot read an HTTPS response as its stdin.
     with tempfile.NamedTemporaryFile() as archive:
         with urllib.request.urlopen(url) as response:

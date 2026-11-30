@@ -9,6 +9,7 @@
 # Usage: freebsd-cross.sh [cargo arguments...]
 set -eu
 
+# A release that reaches its end of life disappears from download.freebsd.org, so bump it before.
 release=14.4
 target=x86_64-unknown-freebsd
 sysroot="${FREEBSD_SYSROOT:-$PWD/target/freebsd-sysroot-$release}"

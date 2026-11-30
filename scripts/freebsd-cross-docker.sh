@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs `freebsd-cross.sh` in the Linux CI image, so a FreeBSD regression that CI reports reproduces
 # locally. The container builds a clone of the current commit plus the uncommitted and untracked
-# files of the working tree. The clone lives in a Docker volume, so the Linux `gn` and Skia's
-# third-party checkouts that the build downloads stay out of the working tree. Run it from the
-# repository root.
+# files of the working tree, with the Skia commit that the submodule has checked out. Uncommitted
+# edits inside the Skia submodule are not included. The clone lives in a Docker volume, so the
+# Linux `gn` and Skia's third-party checkouts that the build downloads stay out of the working
+# tree. Run it from the repository root of a main checkout, not from a linked git worktree.
 #
 # Usage: freebsd-cross-docker.sh [cargo arguments...]
 set -euo pipefail
@@ -17,6 +18,7 @@ docker run --rm --platform linux/amd64 \
     -v "$PWD:$PWD:ro" \
     -v "$skia_git:$skia_git:ro" \
     -e REPO="$PWD" -e SKIA_GIT="$skia_git" \
+    -e SKIA_COMMIT="$(git -C skia-bindings/skia rev-parse HEAD)" \
     -v rust-skia-freebsd-cross:/work \
     -v rust-skia-freebsd-cross-cargo:/root/.cargo/registry \
     "$image" bash -c '
@@ -35,7 +37,10 @@ git clean -q -fd
 # The Skia submodule comes from the local checkout instead of GitHub.
 git config submodule.skia.url "$SKIA_GIT"
 git -c protocol.file.allow=always submodule update -q --init skia-bindings/skia
-(cd "$REPO" && git diff HEAD) | git apply --allow-empty
+git -C skia-bindings/skia fetch -q "$SKIA_GIT" "$SKIA_COMMIT"
+git -C skia-bindings/skia checkout -q --detach "$SKIA_COMMIT"
+# The submodule pointer is left out of the diff, because the checkout above already applied it.
+(cd "$REPO" && git diff --binary --ignore-submodules=all HEAD) | git apply --allow-empty
 (cd "$REPO" && git ls-files -z --others --exclude-standard | tar --null -T - -cf -) | tar -xf -
 
 scripts/freebsd-cross.sh "$@"
