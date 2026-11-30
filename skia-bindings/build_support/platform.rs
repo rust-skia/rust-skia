@@ -1,6 +1,8 @@
 //! All the configuration settings that can be resolved statically for a platform target. From the
 //! environment, and current build configurations.
 
+use std::path::PathBuf;
+
 use self::prelude::quote;
 use super::{
     cargo::{self, Target},
@@ -118,6 +120,12 @@ pub trait PlatformDetails {
         false
     }
 
+    /// The gn command to run when this platform is the build host and `SKIA_GN_COMMAND` is unset.
+    /// `None` downloads Skia's gn with `bin/fetch-gn`.
+    fn host_gn_command(&self) -> Option<PathBuf> {
+        None
+    }
+
     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder);
     fn bindgen_args(&self, _target: &Target, _builder: &mut BindgenArgsBuilder) {}
     fn link_libraries(&self, features: &Features) -> Vec<String>;
@@ -132,6 +140,12 @@ pub trait PlatformDetails {
 
 pub fn provides_tools(target: &Target) -> bool {
     details(target).provides_tools()
+}
+
+/// The gn command the build host supplies when `SKIA_GN_COMMAND` is unset. gn runs on the build
+/// host, so this asks the host's platform, not the target's.
+pub fn host_gn_command() -> Option<PathBuf> {
+    details(&cargo::host()).host_gn_command()
 }
 
 fn details(target: &Target) -> &dyn PlatformDetails {

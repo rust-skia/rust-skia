@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use super::{linux, prelude::*};
 
 pub struct FreeBsd;
@@ -5,6 +7,11 @@ pub struct FreeBsd;
 impl PlatformDetails for FreeBsd {
     fn freetype_build(&self) -> FreeTypeBuild {
         FreeTypeBuild::Always
+    }
+
+    // `bin/fetch-gn` downloads no gn for FreeBSD, so the `gn` of FreeBSD ports runs instead.
+    fn host_gn_command(&self) -> Option<PathBuf> {
+        Some("gn".into())
     }
 
     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder) {
