@@ -38,7 +38,9 @@ pub fn link_libraries(features: &Features) -> Vec<String> {
     link_libraries_with_cpp_stdlib(features, "stdc++")
 }
 
-pub(super) fn link_libraries_with_cpp_stdlib(features: &Features, cpp_stdlib: &str) -> Vec<String> {
+/// The Linux link libraries with the given C++ standard library, because FreeBSD links libc++
+/// (`c++`) where Linux links libstdc++ (`stdc++`).
+pub fn link_libraries_with_cpp_stdlib(features: &Features, cpp_stdlib: &str) -> Vec<String> {
     let mut libs = vec![cpp_stdlib.to_string()];
 
     // Use pkg-config for system libraries when available
