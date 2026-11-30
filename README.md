@@ -22,6 +22,7 @@ This project provides _up to date_ safe bindings that bridge idiomatic Rust with
   - [On macOS](#on-macos)
   - [On Windows](#on-windows)
   - [On Linux](#on-linux)
+  - [On FreeBSD](#on-freebsd)
   - [For Android](#for-android)
   - [For iOS](#for-ios)
   - [For visionOS](#for-visionos)
@@ -149,6 +150,14 @@ The build system for Skia. `ninja` is available as a binary package on all major
 - If OpenGL libraries are missing, install the drivers for you graphics card, or a mesa package like `libgl1-mesa-dev`.
 - For **X11**, build with feature `x11`.
 - For **Wayland**, install `libwayland-dev` and build with the `wayland` feature.
+
+### On FreeBSD
+
+- Install `gn` with `pkg install gn`. Google publishes no prebuilt `gn` for FreeBSD, so the build runs
+  the `gn` in `PATH` unless `SKIA_GN_COMMAND` names another one.
+- Install fontconfig and FreeType with `pkg install fontconfig freetype2`. The build looks for their
+  headers under `/usr/local/include`.
+- The build archives Skia with `llvm-ar`, which the FreeBSD base system ships.
 
 ### For Android
 
