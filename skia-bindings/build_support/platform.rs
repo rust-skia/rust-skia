@@ -170,18 +170,25 @@ fn details(target: &Target) -> &dyn PlatformDetails {
 pub struct GnArgsBuilder {
     target_arch: String,
     target_str: Option<String>,
+    /// The target's sysroot, `None` when the build uses the compiler's default.
+    sysroot: Option<String>,
     gn_args: Vec<(String, String)>,
     skia_cflags: Vec<String>,
 }
 
 impl GnArgsBuilder {
-    pub fn new(target: &Target) -> Self {
+    pub fn new(target: &Target, sysroot: Option<&str>) -> Self {
         Self {
             target_arch: target.architecture.clone(),
             target_str: Some(target.to_string()),
+            sysroot: sysroot.map(Into::into),
             gn_args: Vec::default(),
             skia_cflags: Vec::default(),
         }
+    }
+
+    pub fn sysroot(&self) -> Option<&str> {
+        self.sysroot.as_deref()
     }
 
     /// Overwrite the default target.

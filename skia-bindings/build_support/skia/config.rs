@@ -114,7 +114,7 @@ impl FinalBuildConfiguration {
         // cross-compiling.
         let sysroot = cargo::env_var("SDKTARGETSYSROOT").or_else(|| cargo::env_var("SDKROOT"));
 
-        let mut builder = GnArgsBuilder::new(&build.target);
+        let mut builder = GnArgsBuilder::new(&build.target, sysroot.as_deref());
 
         let gn_args = {
             builder
@@ -478,8 +478,8 @@ mod gn {
         /// `skia/bin/gn`, which `git-sync-deps` downloads through `bin/fetch-gn`.
         Downloaded,
         /// A gn command that the build environment supplies, so the download is skipped. It is
-        /// either a command name looked up in `PATH` or a path relative to Skia's source
-        /// directory.
+        /// either a command name looked up in `PATH`, or a path, which resolves against Skia's
+        /// source directory when it is relative.
         Provided(PathBuf),
     }
 

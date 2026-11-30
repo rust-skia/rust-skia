@@ -17,30 +17,41 @@ impl PlatformDetails for FreeBsd {
     }
 
     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder) {
-        // Skia's GN files only define `is_linux` (there is no `is_freebsd`) for Unix desktop
-        // components such as `SkLog_stdio.cpp`, GLX, and `SK_R32_SHIFT=16`.
-        // `builder.target_str` stays set to the FreeBSD target triple so clang compiles for FreeBSD.
+        // Skia's GN files have no `is_freebsd` and enable Unix desktop parts such as
+        // `SkLog_stdio.cpp`, GLX, and `SK_R32_SHIFT=16` only under `is_linux`, so FreeBSD builds as
+        // `linux`. `builder.target_str` stays the FreeBSD target triple, so clang compiles for
+        // FreeBSD.
         builder.target_os_and_default_cpu("linux");
 
         // FreeBSD's base `/usr/bin/ar` (elftoolchain) cannot read the `@file` response files of
         // Skia's ninja rules. The base system also ships `llvm-ar`, which can.
         builder.arg("ar", quote("llvm-ar"));
 
-        // `-idirafter` searches the ports headers after Skia's vendored `-isystem` third-party
-        // headers (e.g. zlib/libpng), so they never shadow them.
-        builder.cflags(PORTS_INCLUDE_FLAGS.map(String::from));
+        let in_sysroot = builder.sysroot().is_some();
+        // `-idirafter` searches the ports headers (fontconfig, GL, etc.) after Skia's vendored
+        // `-isystem` third-party headers (e.g. zlib/libpng), so they never shadow them.
+        builder.cflag(ports_include(
+            "-idirafter",
+            "/usr/local/include",
+            in_sysroot,
+        ));
 
-        // FreeBSD ports install the FreeType headers under `/usr/local/include/freetype2`.
-        // Clang resolves `-I=` under `--sysroot` in a cross build but ignores it without one, so the
-        // plain `-I` serves a native build. The sysroot path comes first and wins when both exist.
         if !config.features[feature::EMBED_FREETYPE] {
-            builder.cflag("-I=/usr/local/include/freetype2");
-            builder.cflag("-I/usr/local/include/freetype2");
+            builder.cflag(ports_include(
+                "-I",
+                "/usr/local/include/freetype2",
+                in_sysroot,
+            ));
         }
     }
 
     fn bindgen_args(&self, _target: &Target, builder: &mut BindgenArgsBuilder) {
-        builder.args(PORTS_INCLUDE_FLAGS.map(String::from));
+        let in_sysroot = builder.sysroot().is_some();
+        builder.arg(ports_include(
+            "-idirafter",
+            "/usr/local/include",
+            in_sysroot,
+        ));
     }
 
     fn link_libraries(&self, features: &Features) -> Vec<String> {
@@ -48,10 +59,13 @@ impl PlatformDetails for FreeBsd {
     }
 }
 
-/// The flags that add the headers of FreeBSD ports (fontconfig, GL, etc.) in
-/// `/usr/local/include`. Clang resolves the `=` form under `--sysroot` in a cross build and
-/// ignores it without one, where the plain form applies.
-const PORTS_INCLUDE_FLAGS: [&str; 2] = [
-    "-idirafter=/usr/local/include",
-    "-idirafter/usr/local/include",
-];
+/// The include flag `option` for a directory that FreeBSD ports install into. A cross build gets
+/// the `=` form, which clang resolves under `--sysroot`, so the build host's directory never takes
+/// part. A native build gets the plain form, because clang ignores the `=` form without a sysroot.
+fn ports_include(option: &str, directory: &str, in_sysroot: bool) -> String {
+    if in_sysroot {
+        format!("{option}={directory}")
+    } else {
+        format!("{option}{directory}")
+    }
+}
