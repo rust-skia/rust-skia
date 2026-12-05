@@ -84,17 +84,16 @@ pub unsafe extern "C" fn wgpuDeviceGetLimits(
 ) -> sb::WGPUStatus {
     let w = unsafe { Device::get(device) }.device.limits();
     let c = unsafe { &mut *limits };
-    // Skia chains the compatibility mode limits. Without compatibility mode they equal the core
-    // limits of each shader stage.
+    // Skia chains the compatibility mode limits, which `wgpu` has as limits of its own.
     let mut chain = c.nextInChain;
     while let Some(chained) = unsafe { chain.as_mut() } {
         match chained.sType {
             sb::WGPUSType::WGPUSType_CompatibilityModeLimits => {
                 let compat = unsafe { &mut *(chain as *mut sb::WGPUCompatibilityModeLimits) };
-                compat.maxStorageBuffersInVertexStage = w.max_storage_buffers_per_shader_stage;
-                compat.maxStorageTexturesInVertexStage = w.max_storage_textures_per_shader_stage;
-                compat.maxStorageBuffersInFragmentStage = w.max_storage_buffers_per_shader_stage;
-                compat.maxStorageTexturesInFragmentStage = w.max_storage_textures_per_shader_stage;
+                compat.maxStorageBuffersInVertexStage = w.max_storage_buffers_in_vertex_stage;
+                compat.maxStorageTexturesInVertexStage = w.max_storage_textures_in_vertex_stage;
+                compat.maxStorageBuffersInFragmentStage = w.max_storage_buffers_in_fragment_stage;
+                compat.maxStorageTexturesInFragmentStage = w.max_storage_textures_in_fragment_stage;
             }
             other => panic!("WGPULimits chains the unsupported extension {other:?}"),
         }
