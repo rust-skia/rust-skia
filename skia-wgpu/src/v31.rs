@@ -1,9 +1,7 @@
-//! The shim compiled against `wgpu` 30.
+//! The shim compiled against `wgpu` 31.
 
 /// The `wgpu` crate that this version's API takes, so that callers use the same version.
-pub use wgpu30 as wgpu;
-
-mod compat;
+pub use wgpu31 as wgpu;
 
 #[path = "shim/mod.rs"]
 mod shim;

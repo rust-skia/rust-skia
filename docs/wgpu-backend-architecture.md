@@ -31,11 +31,11 @@ so a shared library that contains Skia keeps them to itself and binds Skia's cal
 ```mermaid
 flowchart TD
     app["Application"]
-    safe["skia-safe<br/>feature wgpu = wgpu-30"]
-    shim["skia-wgpu<br/>feature wgpu-30<br/>(shim)"]
+    safe["skia-safe<br/>feature wgpu = wgpu-31"]
+    shim["skia-wgpu<br/>feature wgpu-31<br/>(shim)"]
     bindings["skia-bindings<br/>feature wgpu"]
     libskia["libskia-bindings.a<br/>Dawn backend, calls wgpu*<br/>libskia.a: Skia"]
-    wgpu["wgpu 30"]
+    wgpu["wgpu 31"]
 
     app --> safe
     app -->|"directly, or through skia_safe::wgpu"| wgpu
@@ -92,7 +92,7 @@ sequenceDiagram
     participant Skia as Skia Dawn backend (C++)
     participant Cpp as webgpu_cpp.h (inline)
     participant Shim as skia-wgpu
-    participant Wgpu as wgpu 30
+    participant Wgpu as wgpu 31
 
     Skia->>Cpp: device.CreateBuffer(&desc)
     Cpp->>Shim: wgpuDeviceCreateBuffer(device, &desc)
@@ -147,9 +147,9 @@ All modules convert from the same generated C types.
 flowchart TD
     types["Generated C types<br/>(skia-bindings)"]
     src["Shared shim source<br/>shim/mod.rs"]
-    subgraph v30 ["module v30 (feature wgpu-30)"]
-        c30["compat"]
-        w30["wgpu = wgpu30"]
+    subgraph v31 ["module v31 (feature wgpu-31)"]
+        c31["compat"]
+        w31["wgpu = wgpu31"]
     end
     subgraph vNN ["module vNN (feature wgpu-NN)"]
         cNN["compat"]
@@ -159,11 +159,11 @@ flowchart TD
     exports["wgpu* exports<br/>(one set per build)"]
 
     types --> src
-    src --> v30
+    src --> v31
     src --> vNN
-    v30 --> root
+    v31 --> root
     vNN --> root
-    v30 -. "exports, when enabled" .-> exports
+    v31 -. "exports, when enabled" .-> exports
     vNN -. "exports, when enabled" .-> exports
 ```
 

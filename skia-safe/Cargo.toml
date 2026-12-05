@@ -69,9 +69,9 @@ graphite = ["skia-bindings/graphite"]
 # `wgpu` (ADR 0003), with the `wgpu` version that this release recommends. It moves to a newer
 # version only with a milestone version bump, because applications that use their own `wgpu`
 # dependency break.
-wgpu = ["wgpu-30"]
-# Graphite on an application's `wgpu` 30 device.
-wgpu-30 = ["_wgpu", "skia-wgpu/wgpu-30"]
+wgpu = ["wgpu-31"]
+# Graphite on an application's `wgpu` 31 device.
+wgpu-31 = ["_wgpu", "skia-wgpu/wgpu-31"]
 # What every `wgpu-NN` feature enables, without selecting a `wgpu` version. Applications enable a
 # `wgpu-NN` feature instead. The code of the `wgpu` backend depends only on this feature, so a new
 # `wgpu-NN` feature changes no code in `skia-safe`.
