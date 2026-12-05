@@ -61,6 +61,8 @@ pub unsafe extern "C" fn wgpuDeviceCreateTexture(
         format: convert::required_texture_format(d.format),
         usage: convert::texture_usages(d.usage),
         view_formats: &view_formats,
+        // Only WebGPU's compatibility mode uses the dimension, and Skia sets none.
+        texture_binding_view_dimension: None,
     });
     Texture {
         texture,
@@ -91,6 +93,8 @@ pub unsafe extern "C" fn wgpuTextureCreateView(
                 mip_level_count: convert::count(d.mipLevelCount),
                 base_array_layer: d.baseArrayLayer,
                 array_layer_count: convert::count(d.arrayLayerCount),
+                // Skia chains no swizzle, so the view reads the channels unchanged.
+                swizzle: wgpu::TextureComponentSwizzle::default(),
             }
         }
     };

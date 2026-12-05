@@ -96,8 +96,9 @@ fn skia_renders_antialiasing_gradients_text_and_images() {
 }
 
 /// Draws on a device with every feature and limit of the adapter, as applications request it.
-/// The circle and the rect need different pipelines, so the test also covers Skia's immediates
-/// across a pipeline switch (`skia-wgpu/src/v30/README.md`).
+/// The circle and the rect need different pipelines, so the test also covers Skia's immediates,
+/// which it sets once per pass before the first pipeline, across a pipeline switch. With
+/// `ShaderF16`, it also covers Skia's `f16` fragment outputs for `f32` color targets.
 #[test]
 fn skia_renders_on_a_device_with_every_adapter_feature() {
     let Some(pixels) = render(DeviceFeatures::EveryAdapterFeature, |canvas, _, _| {
@@ -194,6 +195,7 @@ fn solid_texture(device: &wgpu::Device, queue: &wgpu::Queue, pixel: [u8; 4]) -> 
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     queue.write_texture(
         texture.as_image_copy(),
@@ -263,6 +265,7 @@ fn render(
             | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
 
     let mut context = graphite::wgpu::context_factory::make_wgpu(&device, &queue, None)

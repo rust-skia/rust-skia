@@ -17,11 +17,11 @@ links = "skia-wgpu"
 # docs.rs documents the API of the newest `wgpu` version. `bindings_docs.rs` contains the WebGPU
 # types because `skia-safe`'s docs.rs features include `wgpu`.
 [package.metadata.docs.rs]
-features = ["wgpu-30"]
+features = ["wgpu-31"]
 
 [features]
-wgpu-30 = ["dep:wgpu30", "skia-bindings/wgpu"]
+wgpu-31 = ["dep:wgpu31", "skia-bindings/wgpu"]
 
 [dependencies]
 skia-bindings = { version = "=0.158.0", path = "../skia-bindings", default-features = false }
-wgpu30 = { package = "wgpu", version = "30", optional = true }
+wgpu31 = { package = "wgpu", version = "31", optional = true }

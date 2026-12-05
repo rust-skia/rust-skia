@@ -14,7 +14,7 @@ use super::device::Device;
 use super::handle::{Handle, get_optional, handles};
 use super::pipeline::{ComputePipeline, RenderPipeline};
 use super::texture::{Texture, TextureView};
-use super::{compat, convert, wgpu};
+use super::{convert, wgpu};
 
 // Each `Option` turns `None` when Finish, End, or Submit consumes the `wgpu` object, while the
 // WebGPU handle lives on until Release.
@@ -34,7 +34,7 @@ pub struct CommandBuffer {
 /// Behind a `WGPURenderPassEncoder`: the pass until `wgpuRenderPassEncoderEnd` ends it.
 #[derive(Debug)]
 pub struct RenderPassEncoder {
-    pass: Mutex<Option<compat::RenderPass>>,
+    pass: Mutex<Option<wgpu::RenderPass<'static>>>,
 }
 
 /// Behind a `WGPUComputePassEncoder`: the pass until `wgpuComputePassEncoderEnd` ends it.
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn wgpuCommandEncoderBeginRenderPass(
             .forget_lifetime()
     });
     RenderPassEncoder {
-        pass: Mutex::new(Some(pass.into())),
+        pass: Mutex::new(Some(pass)),
     }
     .into_handle()
 }
@@ -690,7 +690,7 @@ unsafe fn texture_copy<'a>(c: &sb::WGPUTexelCopyTextureInfo) -> wgpu::TexelCopyT
 }
 
 impl RenderPassEncoder {
-    fn with<R>(&self, f: impl FnOnce(&mut compat::RenderPass) -> R) -> R {
+    fn with<R>(&self, f: impl FnOnce(&mut wgpu::RenderPass<'static>) -> R) -> R {
         let mut pass = self.pass.lock().unwrap();
         f(pass.as_mut().expect("render pass used after End"))
     }
