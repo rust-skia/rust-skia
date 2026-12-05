@@ -18,7 +18,7 @@ pub struct Instance {
     device: wgpu::Device,
 }
 
-/// The adapter of a device. `wgpu` 30 reports the adapter information through the device, so the
+/// The adapter of a device. `wgpu` reports the adapter information through the device, so the
 /// shim needs no `wgpu::Adapter`. The adapter keeps the device's instance, which
 /// `wgpuAdapterGetInstance` returns.
 #[derive(Debug)]
@@ -70,6 +70,8 @@ impl Instance {
                 // On WebGL, a wait gives up at once, and the work cannot progress while it repeats.
                 Err(wgpu::PollError::Timeout) if !cfg!(target_family = "wasm") => {}
                 Err(wgpu::PollError::Timeout) => return Polled::Incomplete,
+                // The browser's WebGPU cannot wait at all. It completes the work on its own.
+                Err(wgpu::PollError::CantWait) => return Polled::Incomplete,
                 Err(error @ wgpu::PollError::WrongSubmissionIndex(..)) => {
                     panic!("polling the wgpu device failed: {error}")
                 }
@@ -84,7 +86,8 @@ pub enum Polled {
     /// `wgpu` reported every completion that the poll covers: the work that is already done, or
     /// for a wait, all submitted work.
     Complete,
-    /// A wait on WebGL gave up before the submitted work was done.
+    /// A wait on WebGL gave up before the submitted work was done, or the browser's WebGPU
+    /// declined to wait.
     Incomplete,
 }
 
