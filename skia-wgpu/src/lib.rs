@@ -9,7 +9,7 @@
 //! the module. A build enables exactly one of them, so the crate root re-exports its API, and
 //! application code names the `wgpu` version only in its `Cargo.toml`.
 
-#[cfg(feature = "wgpu-30")]
-mod v30;
-#[cfg(feature = "wgpu-30")]
-pub use v30::*;
+#[cfg(feature = "wgpu-31")]
+mod v31;
+#[cfg(feature = "wgpu-31")]
+pub use v31::*;

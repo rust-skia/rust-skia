@@ -11,7 +11,7 @@ Applications do not use this crate directly. They enable the `wgpu` feature of
 [skia-safe](https://crates.io/crates/skia-safe), or the `wgpu-NN` feature for the `wgpu` major
 version they use, and render through `skia_safe::gpu::graphite::wgpu`.
 
-Each supported `wgpu` major version is a feature `wgpu-NN`, currently `wgpu-30`. A build enables
+Each supported `wgpu` major version is a feature `wgpu-NN`, currently `wgpu-31`. A build enables
 exactly one of them, and only one version of this crate can be part of a dependency graph.
 
 The design is described in the rust-skia repository, in
@@ -19,9 +19,7 @@ The design is described in the rust-skia repository, in
 and
 [ADR 0004](https://github.com/rust-skia/rust-skia/blob/master/docs/adr/0004-the-shim-exports-the-webgpu-functions-from-rust.md).
 [FEATURES.md](https://github.com/rust-skia/rust-skia/blob/master/skia-wgpu/FEATURES.md) lists
-which WebGPU features the shim reports to Skia. The notes of each `wgpu` version, such as
-[src/v30/README.md](https://github.com/rust-skia/rust-skia/blob/master/skia-wgpu/src/v30/README.md),
-list where that version deviates from WebGPU and how the shim makes up for it.
+which WebGPU features the shim reports to Skia.
 
 ## License
 

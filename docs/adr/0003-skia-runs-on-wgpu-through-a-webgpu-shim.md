@@ -98,7 +98,7 @@ a GPU API crate's types (`skia-safe/src/gpu/d3d.rs` re-exports types of the `win
 An application can only hand its device to Skia if both use the same `wgpu` major version, and
 frameworks pin different majors. `skia-wgpu` therefore offers a feature `wgpu-NN` for each
 supported `wgpu` major version. Each feature enables an optional dependency renamed to `wgpuNN`
-(`wgpu30 = { package = "wgpu", version = "30" }`) and the module `vNN`. Inside `vNN`, the name
+(`wgpu31 = { package = "wgpu", version = "31" }`) and the module `vNN`. Inside `vNN`, the name
 `wgpu` refers to that version's crate, and `vNN` compiles the one shim source. The few places
 where two `wgpu` majors differ go into a per-version `compat` module, so the shared source never
 names a version.
@@ -164,19 +164,26 @@ application that takes its `wgpu` crate from `skia_safe::wgpu` does not name a v
   (`DawnQueueManager.cpp`). Nothing in the build checks this, so the milestone update re-reads
   every callback that Skia registers at each tag cut. The poll also waits for the application's
   work on the device. The test
-  `releasing_the_device_frees_a_buffer_with_a_pending_map` in `skia-wgpu` pins this. On WebGL, the poll does not wait at all, so a map whose work is still running stays
-  pending, and its buffers leak.
+  `releasing_the_device_frees_a_buffer_with_a_pending_map` in `skia-wgpu` pins this. On WebGL
+  and on the browser's WebGPU, the poll does not wait at all, so a map whose work is still running
+  stays pending, and its buffers leak.
 - Every blocking poll of the shim, in `wgpuInstanceWaitAny` and when Skia releases its last device
   handle, waits until all submitted work is done. `wgpu`'s GL backend gives up a wait after about
-  2 seconds, so the shim starts the wait again. On WebGL, a wait gives up at once, and
-  `wgpuInstanceWaitAny` returns `WGPUWaitStatus_Error` for futures that cannot complete.
+  2 seconds, so the shim starts the wait again. On WebGL, a wait gives up at once, and `wgpu`'s
+  backend for the browser's WebGPU refuses to wait. In both cases `wgpuInstanceWaitAny` returns
+  `WGPUWaitStatus_Error` for futures that cannot complete.
 - A lost device aborts the process. `wgpu` treats the loss as fatal: its poll panics instead of
   returning an error, and the panic cannot unwind out of the WebGPU function that polls. An
   application that uses `wgpu` directly fails the same way, unless it catches the panic around
   its own calls. Catching it in the shim would also catch every other panic that the poll's
   callbacks raise, because `wgpu` fires them inside the poll. A device lost after a driver reset,
   a driver update, or, on Linux with NVIDIA's driver, a system suspend, therefore ends the
-  application.
+  application. It can also hang the application instead. The shim keeps a `wgpu` view of each
+  buffer that Skia has mapped until Skia unmaps it, because Skia holds pointers into the mapping.
+  Since `wgpu` 31, a view blocks the unmap of its buffer, and once a device is lost, a later poll
+  destroys all of its buffers (`release_gpu_resources` in `wgpu-core`), which waits for those
+  views. A recorder of Skia keeps the buffers that it writes to mapped until it snaps its
+  recording, and the device can be polled meanwhile.
 - The `wgpu` backend is experimental. Until it stabilizes, no prebuilt binaries contain it, so the
   `wgpu` feature builds Skia from source.
 
