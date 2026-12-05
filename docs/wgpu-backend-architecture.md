@@ -140,15 +140,16 @@ texture when it draws the image.
 
 `skia-wgpu` offers a feature `wgpu-NN` for each supported `wgpu` major version. Each feature
 enables the module `vNN`, which binds the name `wgpu` to that version's crate and compiles the one
-shared shim source. Its `compat` module holds the few places where that version's API differs.
-All modules convert from the same generated C types.
+shared shim source. Where that version's API differs from the others, or where it deviates from
+WebGPU in a way that Skia runs into, its `compat` module holds the difference. A version that needs
+none, such as `wgpu` 31, has no `compat` module. All modules convert from the same generated C
+types.
 
 ```mermaid
 flowchart TD
     types["Generated C types<br/>(skia-bindings)"]
     src["Shared shim source<br/>shim/mod.rs"]
     subgraph v31 ["module v31 (feature wgpu-31)"]
-        c31["compat"]
         w31["wgpu = wgpu31"]
     end
     subgraph vNN ["module vNN (feature wgpu-NN)"]
@@ -176,5 +177,6 @@ Every `wgpu-NN` feature of `skia-safe` also enables its hidden feature `_wgpu`, 
 `skia-safe`'s `wgpu` code depends, so that code never names a version.
 
 A new Skia milestone changes the generated C types, and the shared source is updated once. A new
-`wgpu` major version adds a feature, a renamed dependency, and a `compat` module. `skia-bindings`
-does not depend on the `wgpu` version, so one prebuilt binary per feature set serves every version.
+`wgpu` major version adds a feature, a renamed dependency, and, where it needs one, a `compat`
+module. `skia-bindings` does not depend on the `wgpu` version, so one prebuilt binary per feature
+set serves every version.

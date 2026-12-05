@@ -61,7 +61,9 @@ pub unsafe extern "C" fn wgpuDeviceCreateTexture(
         format: convert::required_texture_format(d.format),
         usage: convert::texture_usages(d.usage),
         view_formats: &view_formats,
-        // Only WebGPU's compatibility mode uses the dimension, and Skia sets none.
+        // Backends without `ARBITRARY_BINDING_VIEW_DIMENSIONS`, such as GL, bind the texture only
+        // through views of this dimension. Skia sets none, so `wgpu` infers it from the dimension
+        // and layer count. That is `D2` for Skia's textures, whose views are all 2D.
         texture_binding_view_dimension: None,
     });
     Texture {
