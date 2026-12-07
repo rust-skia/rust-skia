@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use skia_bindings as sb;
 
+use super::base_vertex::{VertexStrides, vertex_strides};
 use super::binding::{BindGroupLayout, PipelineLayout};
 use super::convert::{self, CallbackString};
 use super::device::Device;
@@ -31,6 +32,8 @@ pub struct ShaderModule {
 #[derive(Debug)]
 pub struct RenderPipeline {
     pub pipeline: wgpu::RenderPipeline,
+    /// The strides of its per-vertex buffers, for the emulation in `base_vertex`.
+    pub vertex_strides: VertexStrides,
 }
 
 /// Behind a `WGPUComputePipeline`.
@@ -194,8 +197,7 @@ pub unsafe extern "C" fn wgpuDeviceCreateRenderPipeline(
     descriptor: *const sb::WGPURenderPipelineDescriptor,
 ) -> sb::WGPURenderPipeline {
     let device = unsafe { Device::get(device) };
-    let pipeline = unsafe { create_render_pipeline(device, &*descriptor) };
-    RenderPipeline { pipeline }.into_handle()
+    unsafe { create_render_pipeline(device, &*descriptor) }.into_handle()
 }
 const _: sb::WGPUProcDeviceCreateRenderPipeline = Some(wgpuDeviceCreateRenderPipeline);
 
@@ -218,7 +220,7 @@ pub unsafe extern "C" fn wgpuDeviceCreateRenderPipelineAsync(
         create_render_pipeline(device, &*descriptor)
     });
     let result = match error {
-        None => Ok(RenderPipeline { pipeline }),
+        None => Ok(pipeline),
         Some(error) => Err(error),
     };
     let callback = callback_info
@@ -375,7 +377,7 @@ impl Message {
 unsafe fn create_render_pipeline(
     device: &Device,
     d: &sb::WGPURenderPipelineDescriptor,
-) -> wgpu::RenderPipeline {
+) -> RenderPipeline {
     unsafe { convert::no_chain(d.nextInChain, "WGPURenderPipelineDescriptor") };
     let layout = unsafe { get_optional::<PipelineLayout, _>(d.layout) }.map(|l| &l.layout);
 
@@ -452,7 +454,7 @@ unsafe fn create_render_pipeline(
         })
         .unwrap_or_default();
 
-    device
+    let pipeline = device
         .device
         .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: unsafe { convert::label(d.label) },
@@ -474,7 +476,11 @@ unsafe fn create_render_pipeline(
             }),
             multiview_mask: None,
             cache: None,
-        })
+        });
+    RenderPipeline {
+        pipeline,
+        vertex_strides: vertex_strides(&buffers),
+    }
 }
 
 unsafe fn depth_stencil(c: &sb::WGPUDepthStencilState) -> wgpu::DepthStencilState {

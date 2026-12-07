@@ -19,6 +19,7 @@
 use super::{compat, wgpu};
 
 pub mod api;
+mod base_vertex;
 mod binding;
 mod buffer;
 mod convert;
