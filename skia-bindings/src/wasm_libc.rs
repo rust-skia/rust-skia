@@ -143,6 +143,13 @@ pub extern "C" fn _abort_js() -> ! {
     panic!("abort() called");
 }
 
+/// Emscripten 6 implements `exit` in its JS runtime. libjpeg's default error handler calls it,
+/// which Skia replaces with its own.
+#[unsafe(no_mangle)]
+pub extern "C" fn exit(status: c_int) -> ! {
+    panic!("exit({status}) called");
+}
+
 /// The clock of `clock_gettime(CLOCK_MONOTONIC)`, in milliseconds.
 #[unsafe(no_mangle)]
 pub extern "C" fn emscripten_get_now() -> f64 {
