@@ -2,12 +2,64 @@
 <html lang="en-US">
   <head>
     <meta charset="utf-8" />
-    <title>rust-skia Graphite on WebGPU sample</title>
+    <title>rust-skia Graphite on wgpu sample</title>
+    <style>
+      body { margin: 0; font-family: sans-serif; }
+      nav { padding: 6px 10px; font-size: 14px; }
+      #views { position: relative; display: flex; gap: 12px; padding: 0 10px; align-items: flex-start; }
+      figure { margin: 0; flex: 1 1 0; min-width: 0; }
+      figure.unavailable { flex: 0 0 220px; padding: 12px; border: 1px dashed #aaa; border-radius: 6px; }
+      figure.unavailable figcaption { color: #a33; }
+      canvas { width: 100%; height: auto; display: block; }
+      .frame { position: relative; }
+      .hint { position: absolute; }
+      .hint:hover { outline: 2px solid #3366cc; }
+      #views.comparing .hint { background: rgba(255, 255, 255, 0.8); }
+      #views.comparing .hint.active { background: none; outline: 3px solid #3366cc; }
+      .compare-box { display: none; position: absolute; z-index: 2; pointer-events: none;
+        width: 240px; padding: 8px; background: white; border: 2px solid #3366cc;
+        border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); font-size: 12px; }
+      .compare-diff { border-color: #dd3333; }
+      #views.comparing .compare-box { display: block; }
+      /* The boxes show each tile pixel as 1 CSS pixel, as sharp squares on dense screens. */
+      .compare-box canvas { width: 240px; height: 180px; display: block; margin-top: 6px;
+        image-rendering: pixelated; }
+      .compare-title { font-weight: bold; }
+      .compare-stats { margin-top: 6px; color: #555; }
+      .connectors { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%;
+        pointer-events: none; overflow: visible; display: none; }
+      #views.comparing .connectors { display: block; }
+      .connectors path { fill: none; stroke: #3366cc; stroke-width: 2; }
+      figcaption { padding: 4px 0; font-size: 13px; color: #555; }
+    </style>
   </head>
-  <body style="margin: 0">
-    <canvas id="canvas" width="512" height="512"></canvas>
+  <body>
+    <nav>
+      Backend:
+      <a href="?backend=both">WebGPU and WebGL2</a> |
+      <a href="?backend=webgpu">WebGPU</a> |
+      <a href="?backend=webgl">WebGL2</a> |
+      <a href="?backend=auto">auto</a>
+      &nbsp; Scene:
+      <a href="?scene=gallery">gallery</a> |
+      <a href="?scene=icon">icon</a>
+      &nbsp; Point at a tile to compare the backends.
+    </nav>
+    <div id="views"></div>
     <script type="module">
       import init from "./pkg/wasm_wgpu_example.js";
+      // `?without=webgpu`, `?without=webgl2`, or `?without=webgpu,webgl2` hides these from the
+      // module, to show how the page behaves in a browser that lacks them.
+      const without = new URLSearchParams(location.search).get("without")?.split(",") ?? [];
+      if (without.includes("webgpu")) {
+        Object.defineProperty(Navigator.prototype, "gpu", { get: () => undefined });
+      }
+      if (without.includes("webgl2")) {
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+          return type === "webgl2" ? null : getContext.call(this, type, ...rest);
+        };
+      }
       init();
     </script>
   </body>

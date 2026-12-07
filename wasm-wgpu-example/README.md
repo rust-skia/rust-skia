@@ -1,12 +1,17 @@
-# WebAssembly Sample with Graphite on WebGPU
+# WebAssembly Sample with Graphite on WebGPU and WebGL2
 
-Draws the animated rust-skia icon with Graphite on the browser's WebGPU, through `wgpu`.
+Draws with Graphite in the browser through `wgpu`, on the browser's WebGPU and on `wgpu`'s WebGL2
+backend side by side, and compares the two.
 The module is built for `wasm32-unknown-unknown` and processed by [wasm-bindgen](https://wasm-bindgen.github.io/wasm-bindgen/), so it needs no Emscripten runtime in the browser.
 This target is experimental.
 
 ## Build and Run the Example
 
 Skia itself is still compiled by the Emscripten SDK, so install it, and point `EMSDK` at it.
+Use emsdk 6, which the CI uses too (6.0.9, and 6.0.13 works).
+emsdk 5 names compiler-rt's library differently, so the link fails.
+emsdk 7 makes the released bindgen panic on libc++'s headers ([rust-bindgen#3397](https://github.com/rust-lang/rust-bindgen/issues/3397)).
+The fix is merged into bindgen but not released yet.
 Bindgen needs a libclang that parses the SDK's libc++ headers, version 20 or later.
 Set `LIBCLANG_PATH` if your default one is older.
 
@@ -24,6 +29,10 @@ cargo build --target wasm32-unknown-unknown
 wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/debug/wasm_wgpu_example.wasm
 ```
 
+The WebGL2 fallback is the default feature `webgl`.
+It adds `wgpu`'s GL backend and the shader translator naga to the module.
+Build with `--no-default-features` for a module that draws only on WebGPU.
+
 Start a web server (requires Python 3):
 
 ```shell
@@ -32,11 +41,57 @@ python3 -m http.server --directory web
 
 Then open http://localhost:8000 in a browser with WebGPU.
 
+## What the Page Shows
+
+The page draws a gallery of tiles, each of which uses one group of Skia features, such as
+gradients, blend modes, image filters, or text.
+`src/gallery.rs` documents what each tile checks and what a failure looks like, and the page shows
+that text when the pointer rests on a tile.
+
+While the pointer is over a tile, the page compares it between the two backends.
+It enlarges the tile from each backend and shows between them how their pixels differ, amplified
+eight times, with the share of pixels that differ.
+
+The query string selects what runs:
+
+- `backend=both`, the default, draws on WebGPU and on WebGL2 side by side.
+  `backend=webgpu` and `backend=webgl` draw on one of them, and `backend=auto` uses WebGPU where
+  the browser has it and WebGL2 otherwise.
+- `scene=gallery`, the default, draws the gallery, and `scene=icon` the animated rust-skia icon.
+- `without=webgpu`, `without=webgl2`, or `without=webgpu,webgl2` hides these from the module, to
+  show the page as a browser without them sees it.
+  A backend that the browser lacks leaves a notice in place of its view, and the comparison needs
+  both views.
+- `frames=N` stops after N frames.
+  Each canvas then keeps its last frame in its `data-snapshot` attribute, for scripts that compare
+  the backends.
+
+## Status
+
+- On WebGPU, all tiles render, without warnings in the console.
+- On WebGL2, all tiles render as well, thanks to workarounds in the shim and in `skia-safe`.
+  [skia-wgpu/GL.md](../skia-wgpu/GL.md) describes each of them and what is still missing.
+  The tiles differ from WebGPU only along anti-aliased edges, because Skia draws without
+  multisampling on WebGL2.
+- Skia reads and copies its render target for some blend modes and for backdrop filters, which
+  needs the usages `COPY_SRC` and `TEXTURE_BINDING`.
+  `wgpu` reports only `RENDER_ATTACHMENT` for a WebGPU canvas, although the browser accepts the
+  others, so the example adds them.
+  A WebGL2 canvas has only `RENDER_ATTACHMENT`, so on WebGL2 the example draws into an offscreen
+  surface and then draws that onto the canvas.
+- `setjmp` returns once and `longjmp` panics, because the module has no way to unwind C frames.
+  libpng and FreeType recover from errors in their input with `longjmp`, so a corrupt PNG or font
+  aborts the module instead of failing to load.
+- The comparison reads the canvases right after each frame, because the browser keeps their pixels
+  readable only until it shows them.
+  After the last frame of `frames=N`, the comparison no longer changes.
+
 ## Notes
 
 - A page can't wait for the GPU, so the Graphite context never does.
   `Context::submit_and_wait` isn't available, and the example calls `Context::check_async_work_completion` every frame.
   Before you drop a context, wait until `Context::has_unfinished_gpu_work` returns `false`.
+  A context dropped with work in flight aborts the module, so the example keeps its contexts alive after the last frame.
 - `skia-bindings` links Emscripten's libc and libc++, and supplies the allocator and an empty file system for them.
   Set `SKIA_WASM_NO_LIBC` when you build to supply these yourself.
 - The browser reports the errors of a shader after Skia has used it, so they only show in the console.
