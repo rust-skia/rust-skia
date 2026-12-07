@@ -12,6 +12,7 @@ use super::binding::{BindGroupLayout, PipelineLayout};
 use super::convert::{self, CallbackString};
 use super::device::Device;
 use super::future::{Userdata, ready_or_report_late};
+use super::gles_polyfill;
 use super::handle::{Handle, get_optional, handles};
 use super::instance::Instance;
 use super::wgpu;
@@ -80,12 +81,16 @@ pub unsafe extern "C" fn wgpuDeviceCreateShaderModule(
     // Skia does not open an error scope around the creation, so without these, `wgpu` would pass
     // a WGSL error to its default handler, which panics.
     let label = unsafe { convert::label(d.label) };
+    let code = match device.device.adapter_info().backend {
+        wgpu::Backend::Gl => gles_polyfill::polyfill(code),
+        _ => Cow::Borrowed(code),
+    };
     let (module, creation_error) = device.capture_errors("shader module", || {
         device
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label,
-                source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(code)),
+                source: wgpu::ShaderSource::Wgsl(code),
             })
     });
     ShaderModule {

@@ -26,6 +26,7 @@ mod convert;
 mod device;
 mod encoder;
 mod future;
+mod gles_polyfill;
 mod handle;
 mod instance;
 mod pipeline;
