@@ -102,7 +102,8 @@ sequenceDiagram
 ```
 
 `wgpu` then runs the work on whichever native API it uses: Metal, Vulkan, Direct3D 12, or
-OpenGL ES.
+OpenGL ES. On OpenGL ES and WebGL2, the shim makes up for features that Skia expects from WebGPU,
+as [skia-wgpu/GL.md](../skia-wgpu/GL.md) describes.
 
 ## Creating a Graphite context and a surface
 
