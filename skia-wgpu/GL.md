@@ -116,3 +116,57 @@ pipeline synchronously, which Graphite does when it compiles a pipeline inline. 
 the error to its default handler, which panics. On the GL backend, where a shader that naga
 translates can still fail in the GLSL compiler, one failing pipeline aborts the module instead of
 dropping one draw.
+
+## The cost of the fallback
+
+In the browser, the GL backend is part of the module only if the application turns on `wgpu`'s
+feature `webgl`. `skia-safe` and this crate do not, so each application decides whether to pay for
+it. `wasm-wgpu-example` makes it its default feature `webgl`. Natively, `wgpu`'s default features
+include `gles`, which this crate keeps, so a native build has the GL backend on the platforms where
+`wgpu` supports it.
+
+**Module size.** The release builds of `wasm-wgpu-example`, measured after wasm-bindgen, without
+LTO and without `wasm-opt`:
+
+| Module | Raw | gzip -9 |
+|---|---|---|
+| WebGPU only (`--no-default-features`) | 5.7 MB | 2.0 MB |
+| WebGPU and WebGL2 (default) | 9.6 MB | 3.2 MB |
+| Difference | +3.9 MB (+69 %) | +1.2 MB (+59 %) |
+
+The difference is `wgpu-core`, `wgpu`'s GL backend with glow, and naga's WGSL parser and GLSL
+writer. The WebGPU-only module contains none of them: without `webgl`, `wgpu` compiles only its
+browser WebGPU backend for wasm. `wasm-opt` and LTO make both modules smaller, but less so the
+difference, which is mostly code that runs.
+
+**Running on WebGL2.** These costs were not measured:
+
+- naga translates each pipeline's WGSL to GLSL when Skia first creates the pipeline, and the
+  browser then compiles the GLSL, which can make the first frames that use a pipeline stutter.
+- The base vertex emulation binds vertex buffers again when the shift of an indexed draw changes.
+- An application that draws into a WebGL2 canvas draws each frame twice, into the offscreen surface
+  and then onto the canvas (see "The canvas texture").
+- Paths are drawn from a coverage mask atlas instead of with multisampling.
+
+The result matches WebGPU closely. In the gallery, at most about 4 % of a tile's pixels differ by
+more than 8 of 255 levels, all along anti-aliased edges.
+
+**Without the GL backend.** The shim's workarounds stay compiled in, because the shim cannot tell
+at compile time whether the application's `wgpu` has a GL backend. They do no GL work on other
+devices:
+
+- Each render pass command checks whether its pass has a base vertex emulation, which only GL
+  devices have. The emulation shares the pass's lock, so a command takes one lock either way.
+- Creating a pipeline computes the strides of its vertex buffers, also when nothing uses them.
+- Creating a shader module, and `make_wgpu`, ask the adapter for its backend once.
+
+**When the fallback pays off.** For an application that renders with `wgpu` itself and ships its
+GL backend anyway, Skia adds almost nothing on top. For an application that draws only with Skia,
+the fallback adds 60 % to the download, for the browsers that lack WebGPU. Skia's CPU raster
+backend, drawing into a 2D canvas, is a smaller fallback there. Graphite's Dawn backend on OpenGL
+ES is also a combination that Skia does not test, so a new Skia milestone can bring new gaps.
+
+**Detecting the backends.** `wasm-wgpu-example` checks for WebGPU with
+`wgpu::util::is_browser_webgpu_supported`, and for WebGL2 by asking a canvas that it discards for a
+`webgl2` context. A canvas keeps the first kind of context it gets, so the test must not use the
+canvas that the application draws into.
