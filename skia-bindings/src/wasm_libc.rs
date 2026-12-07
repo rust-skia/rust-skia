@@ -192,7 +192,10 @@ pub unsafe extern "C" fn __wasi_fd_write(
     let mut text = Vec::new();
     unsafe {
         for iov in std::slice::from_raw_parts(iovs, iovs_len) {
-            text.extend_from_slice(std::slice::from_raw_parts(iov.buf, iov.len));
+            // musl passes an empty buffer as a null pointer, which `from_raw_parts` rejects.
+            if iov.len != 0 {
+                text.extend_from_slice(std::slice::from_raw_parts(iov.buf, iov.len));
+            }
         }
         nwritten.write(text.len());
     }
