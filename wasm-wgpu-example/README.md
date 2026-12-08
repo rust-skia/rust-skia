@@ -25,9 +25,11 @@ Then build the example:
 
 ```shell
 export WASI_SDK_PATH=<path-to-wasi-sdk>
-cargo build --target wasm32-unknown-unknown
-wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/debug/wasm_wgpu_example.wasm
+cargo build --release --target wasm32-unknown-unknown
+wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/release/wasm_wgpu_example.wasm
 ```
+
+A debug build draws several times slower, most of all on WebGL2 and the CPU.
 
 The WebGL2 fallback is the default feature `webgl`.
 It adds `wgpu`'s GL backend and the shader translator naga to the module.
