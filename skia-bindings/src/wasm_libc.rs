@@ -332,14 +332,15 @@ pub unsafe extern "C" fn __imported_wasi_snapshot_preview1_clock_time_get(
 /// Runs C's `atexit` handlers and the destructors of C++ statics in wasi-libc. Here it does
 /// nothing, because the module never exits.
 ///
-/// wasm-ld treats a module without an entry point as a WASI command, which lives for one call. It
-/// wraps every exported function, so that the wrapper runs the constructors of C++ statics, the
-/// function, and then `__wasm_call_dtors` if that function exists. wasi-libc's definition would
-/// destroy the statics after the first call. This definition comes first in the link, so
-/// wasi-libc's is never taken from its archive.
+/// Unless an object file calls `__wasm_call_ctors`, wasm-ld links the module as a WASI command,
+/// which lives for one call. It wraps every exported function, so that the wrapper runs the
+/// constructors of C++ statics, the function, and then `__wasm_call_dtors` if that function
+/// exists. wasi-libc's definition would destroy the statics after the first call. A definition in
+/// an object file wins over an archive member, so wasi-libc's is never linked.
 ///
-/// The constructors still run before every call from the page. Skia's are assignments of
-/// constants, so running them again is harmless.
+/// The constructors still run before every call from the page. Skia's assign constants, except
+/// the one for text layout's default font families, which the Skia fork makes allocate only on the
+/// first run.
 #[unsafe(no_mangle)]
 pub extern "C" fn __wasm_call_dtors() {}
 
