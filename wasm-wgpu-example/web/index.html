@@ -12,24 +12,24 @@
       figure.unavailable figcaption { color: #a33; }
       canvas { width: 100%; height: auto; display: block; }
       .frame { position: relative; }
-      .hint { position: absolute; }
+      .hint { position: absolute; cursor: pointer; }
       .hint:hover { outline: 2px solid #3366cc; }
       #views.comparing .hint { background: rgba(255, 255, 255, 0.8); }
       #views.comparing .hint.active { background: none; outline: 3px solid #3366cc; }
-      .compare-box { display: none; position: absolute; z-index: 2; pointer-events: none;
-        width: 240px; padding: 8px; background: white; border: 2px solid #3366cc;
-        border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); font-size: 12px; }
-      .compare-diff { border-color: #dd3333; }
-      #views.comparing .compare-box { display: block; }
+      .compare { display: none; position: absolute; z-index: 2; pointer-events: none;
+        background: white; border: 2px solid #3366cc; border-radius: 6px;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); font-size: 12px; }
+      #views.comparing .compare { display: grid; grid-template-columns: repeat(3, auto); }
+      .compare-box { width: 240px; padding: 8px; }
+      /* Lines between the panels: left of the second and third column, above the second row. */
+      .compare-box:not(:nth-child(3n + 1)) { border-left: 1px solid #3366cc; }
+      .compare-box:nth-child(n + 4) { border-top: 1px solid #3366cc; }
+      .compare-diff .compare-title { color: #dd3333; }
       /* The boxes show each tile pixel as 1 CSS pixel, as sharp squares on dense screens. */
       .compare-box canvas { width: 240px; height: 180px; display: block; margin-top: 6px;
         image-rendering: pixelated; }
       .compare-title { font-weight: bold; }
       .compare-stats { margin-top: 6px; color: #555; }
-      .connectors { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%;
-        pointer-events: none; overflow: visible; display: none; }
-      #views.comparing .connectors { display: block; }
-      .connectors path { fill: none; stroke: #3366cc; stroke-width: 2; }
       figcaption { padding: 4px 0; font-size: 13px; color: #555; }
     </style>
   </head>
@@ -43,7 +43,7 @@
       &nbsp; Scene:
       <a href="?scene=gallery">gallery</a> |
       <a href="?scene=icon">icon</a>
-      &nbsp; Point at a tile to compare the backends.
+      &nbsp; Click a tile to compare the backends, and click again or press Esc to close the comparison.
     </nav>
     <div id="views"></div>
     <script type="module">

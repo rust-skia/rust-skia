@@ -1,9 +1,12 @@
-//! Compares one gallery tile between two views. While the pointer is over a tile in either view,
-//! the other tiles fade out, each view shows the tile enlarged over it, and a box between the views
-//! shows how the tile's pixels differ, at the same size. Lines connect the enlarged tiles to the
-//! difference.
+//! Compares one gallery tile between two views. A click on a tile in either view selects it, and
+//! the next click anywhere, or Esc, ends the comparison. While a tile is selected, the other tiles
+//! fade out, and one box between the views shows the tile in two rows of three images. The top row
+//! holds each view's tile, enlarged, on either side of how their pixels differ. The bottom row
+//! holds the tile as Skia draws it on the CPU, between how each view differs from it. A tile that
+//! differs from the CPU's in both views points to Skia itself, one that differs in one view to
+//! that view's backend.
 //!
-//! The difference is computed on the CPU from the canvases' pixels. The two views draw through
+//! The differences are computed on the CPU from the canvases' pixels. The two views draw through
 //! separate `wgpu` devices, which cannot share textures, so a GPU would have to receive both frames
 //! from the CPU anyway. A canvas keeps its pixels readable only until the browser shows them, so
 //! [`Comparison::update`] runs in the same task that drew the frame.
@@ -11,6 +14,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use skia_safe::{AlphaType, ColorType, ImageInfo, Surface, surfaces};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::{Clamped, JsCast};
 use web_sys::{CanvasRenderingContext2d, Document, DomRect, Element, HtmlCanvasElement};
@@ -21,9 +25,6 @@ use crate::gallery;
 const GAIN: u32 = 8;
 /// The difference in any channel above which a pixel counts as differing.
 const THRESHOLD: u8 = 8;
-/// The space between an enlarged tile and the difference box, in CSS pixels.
-const GAP: f64 = 16.0;
-const SVG: &str = "http://www.w3.org/2000/svg";
 
 /// One view to compare: its canvas, and the name that labels its enlarged tile.
 pub struct Side {
@@ -36,33 +37,42 @@ pub struct Side {
 pub struct Comparison {
     views: Element,
     sides: [Side; 2],
+    /// The box that holds the panels.
+    container: Element,
     /// The enlarged tile of each view.
     zooms: [Panel; 2],
-    /// The difference of the two tiles.
+    /// How the two views' tiles differ.
     diff: Panel,
-    stats: Element,
-    /// The lines from each enlarged tile to the difference.
-    connectors: [Element; 2],
+    /// The tile drawn on the CPU.
+    cpu: Panel,
+    /// How each view's tile differs from the CPU's.
+    cpu_diffs: [Panel; 2],
     /// A canvas of one tile's size that copies the tile out of a view's canvas, for reading.
     scratch: CanvasRenderingContext2d,
-    /// The tile under the pointer, set by the pointer events.
-    hovered: Rc<Cell<Option<usize>>>,
+    /// The surface of one tile's size that the CPU draws the tile into.
+    cpu_surface: Surface,
+    /// What the CPU draws the tiles with.
+    cpu_resources: gallery::Resources,
+    /// The pixels of the CPU's tile, reused between frames.
+    cpu_pixels: Vec<u8>,
+    /// The tile that the user selected with a click, set by the click and key events.
+    selected: Rc<Cell<Option<usize>>>,
     /// The tile that the page shows as compared.
     shown: Option<usize>,
-    /// The pixels of the difference image, reused between frames.
+    /// The pixels of a difference image, reused for each difference.
     diff_pixels: Vec<u8>,
 }
 
-/// A box over the views that shows one tile-sized image under a title.
+/// A part of the comparison's box that shows one tile-sized image under a title.
 struct Panel {
-    element: Element,
     title: Element,
-    canvas: HtmlCanvasElement,
+    /// The text below the image, empty unless the panel shows a difference.
+    note: Element,
     context: CanvasRenderingContext2d,
 }
 
 impl Panel {
-    fn new(document: &Document, class: &str, parent: &Element) -> Result<Self, JsValue> {
+    fn new(document: &Document, class: &str, container: &Element) -> Result<Self, JsValue> {
         let (width, height) = gallery::tile_size();
         let element = document.create_element("div")?;
         element.set_class_name(class);
@@ -71,93 +81,98 @@ impl Panel {
         let canvas: HtmlCanvasElement = document.create_element("canvas")?.dyn_into()?;
         canvas.set_width(width);
         canvas.set_height(height);
+        let note = document.create_element("div")?;
+        note.set_class_name("compare-stats");
         element.append_child(&title)?;
         element.append_child(&canvas)?;
-        parent.append_child(&element)?;
+        element.append_child(&note)?;
+        container.append_child(&element)?;
         Ok(Self {
-            element,
             title,
+            note,
             context: context_2d(&canvas, false)?,
-            canvas,
         })
-    }
-
-    /// How far the panel's image is below the panel's top edge, and how tall it is, in CSS pixels.
-    fn image_offset(&self) -> (f64, f64) {
-        let image = self.canvas.get_bounding_client_rect();
-        (
-            image.top() - self.element.get_bounding_client_rect().top(),
-            image.height(),
-        )
-    }
-
-    /// Moves the panel's top-left corner to `(left, top)` in the coordinates of the views.
-    fn place(&self, left: f64, top: f64) -> Result<(), JsValue> {
-        self.element
-            .set_attribute("style", &format!("left: {left}px; top: {top}px"))
     }
 }
 
 impl Comparison {
-    /// Adds the boxes and lines to `views`, and starts following the pointer over the tile hints,
-    /// whose `data-tile` attribute names their tile.
-    pub fn new(document: &Document, views: &Element, sides: [Side; 2]) -> Result<Self, JsValue> {
-        let svg = document.create_element_ns(Some(SVG), "svg")?;
-        svg.set_attribute("class", "connectors")?;
-        let connectors = [
-            document.create_element_ns(Some(SVG), "path")?,
-            document.create_element_ns(Some(SVG), "path")?,
-        ];
-        for connector in &connectors {
-            svg.append_child(connector)?;
-        }
-        views.append_child(&svg)?;
-
-        let zooms = [
-            Panel::new(document, "compare-box", views)?,
-            Panel::new(document, "compare-box", views)?,
-        ];
-        for (zoom, side) in zooms.iter().zip(&sides) {
+    /// Adds the comparison's box to `views`, and starts following clicks on the tile hints, whose
+    /// `data-tile` attribute names their tile. The CPU draws its tile with `cpu_resources`.
+    pub fn new(
+        document: &Document,
+        views: &Element,
+        sides: [Side; 2],
+        cpu_resources: gallery::Resources,
+    ) -> Result<Self, JsValue> {
+        let container = document.create_element("div")?;
+        container.set_class_name("compare");
+        views.append_child(&container)?;
+        // The panels fill the box's two rows from left to right, the views' tiles in the order of
+        // the views.
+        let panel = |class| Panel::new(document, class, &container);
+        let left = panel("compare-box")?;
+        let diff = panel("compare-box compare-diff")?;
+        let right = panel("compare-box")?;
+        let left_cpu_diff = panel("compare-box compare-diff")?;
+        let cpu = panel("compare-box")?;
+        let right_cpu_diff = panel("compare-box compare-diff")?;
+        let zooms = [left, right];
+        let cpu_diffs = [left_cpu_diff, right_cpu_diff];
+        for ((zoom, cpu_diff), side) in zooms.iter().zip(&cpu_diffs).zip(&sides) {
             zoom.title.set_text_content(Some(side.name));
+            cpu_diff
+                .title
+                .set_text_content(Some(&format!("{} − CPU", side.name)));
         }
-        let diff = Panel::new(document, "compare-box compare-diff", views)?;
-        let stats = document.create_element("div")?;
-        stats.set_class_name("compare-stats");
-        diff.element.append_child(&stats)?;
+        cpu.title.set_text_content(Some("CPU"));
 
         let (width, height) = gallery::tile_size();
         let scratch: HtmlCanvasElement = document.create_element("canvas")?.dyn_into()?;
         scratch.set_width(width);
         scratch.set_height(height);
+        // RGBA, as the browser's image data. The tiles are opaque, so premultiplying changes
+        // nothing.
+        let cpu_info = ImageInfo::new(
+            (width as i32, height as i32),
+            ColorType::RGBA8888,
+            AlphaType::Premul,
+            None,
+        );
+        let cpu_surface = surfaces::raster(&cpu_info, None, None).ok_or("no CPU surface")?;
 
-        let hovered = Rc::new(Cell::new(None));
-        follow_pointer(views, &hovered)?;
+        let selected = Rc::new(Cell::new(None));
+        follow_clicks(document, &selected)?;
 
+        let pixel_bytes = (width * height * 4) as usize;
         Ok(Self {
             views: views.clone(),
             sides,
+            container,
             zooms,
             diff,
-            stats,
-            connectors,
+            cpu,
+            cpu_diffs,
             scratch: context_2d(&scratch, true)?,
-            hovered,
+            cpu_surface,
+            cpu_resources,
+            cpu_pixels: vec![0; pixel_bytes],
+            selected,
             shown: None,
-            diff_pixels: vec![0; (width * height * 4) as usize],
+            diff_pixels: vec![0; pixel_bytes],
         })
     }
 
-    /// Shows the tile under the pointer, compared in the frame that the views just drew.
-    pub fn update(&mut self) -> Result<(), JsValue> {
-        let hovered = self.hovered.get();
-        if hovered != self.shown {
+    /// Shows the selected tile, compared in the frame that the views just drew at `seconds`.
+    pub fn update(&mut self, seconds: f64) -> Result<(), JsValue> {
+        let selected = self.selected.get();
+        if selected != self.shown {
             self.highlight(self.shown, false)?;
-            self.highlight(hovered, true)?;
+            self.highlight(selected, true)?;
             self.views
-                .set_class_name(if hovered.is_some() { "comparing" } else { "" });
-            self.shown = hovered;
+                .set_class_name(if selected.is_some() { "comparing" } else { "" });
+            self.shown = selected;
         }
-        let Some(tile) = hovered else {
+        let Some(tile) = selected else {
             return Ok(());
         };
         let Some((bounds, name, _)) = gallery::tiles().nth(tile) else {
@@ -187,22 +202,42 @@ impl Comparison {
             zoom.context.put_image_data(&image, 0.0, 0.0)?;
             pixels.push(image.data().0);
         }
-        let stats = difference(&pixels[0], &pixels[1], &mut self.diff_pixels);
-        let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
-            Clamped(&self.diff_pixels),
-            w as u32,
-            h as u32,
-        )?;
-        self.diff.context.put_image_data(&image, 0.0, 0.0)?;
-        self.diff
-            .title
-            .set_text_content(Some(&format!("{name}: difference")));
-        self.stats.set_text_content(Some(&format!(
-            "{:.2} % of pixels differ by more than {THRESHOLD}, at most by {}. Red shows the \
-             difference ×{GAIN}.",
-            stats.differing as f64 / stats.pixels as f64 * 100.0,
-            stats.max,
+
+        gallery::draw_tile(
+            self.cpu_surface.canvas(),
+            &self.cpu_resources,
+            tile,
+            seconds as f32,
+        );
+        let info = self.cpu_surface.image_info();
+        let row_bytes = info.min_row_bytes();
+        if !self
+            .cpu_surface
+            .read_pixels(&info, &mut self.cpu_pixels, row_bytes, (0, 0))
+        {
+            return Err("the CPU's tile could not be read".into());
+        }
+        put_pixels(&self.cpu.context, &self.cpu_pixels, w, h)?;
+
+        self.diff.title.set_text_content(Some(&format!(
+            "{name}: {} − {}",
+            self.sides[0].name, self.sides[1].name
         )));
+        let comparisons = [
+            (&self.diff, &pixels[0], &pixels[1]),
+            (&self.cpu_diffs[0], &pixels[0], &self.cpu_pixels),
+            (&self.cpu_diffs[1], &pixels[1], &self.cpu_pixels),
+        ];
+        for (panel, a, b) in comparisons {
+            let stats = difference(a, b, &mut self.diff_pixels);
+            put_pixels(&panel.context, &self.diff_pixels, w, h)?;
+            panel.note.set_text_content(Some(&format!(
+                "{:.2} % of pixels differ by more than {THRESHOLD}, at most by {}. Red shows \
+                 the difference ×{GAIN}.",
+                stats.differing as f64 / stats.pixels as f64 * 100.0,
+                stats.max,
+            )));
+        }
         self.place(tile)
     }
 
@@ -227,16 +262,15 @@ impl Comparison {
             .collect())
     }
 
-    /// Puts the difference in the middle between the views at the height of `tile`, each enlarged
-    /// tile over its tile but clear of the difference, and the lines between them. Runs every
-    /// frame, so the layout follows the window's size.
+    /// Puts the box in the middle between the views at the height of `tile`, within the views'
+    /// canvases. Runs every frame, so the layout follows the window's size.
     fn place(&self, tile: usize) -> Result<(), JsValue> {
         let hints = self.hints(tile)?;
-        let [left_hint, right_hint] = hints.as_slice() else {
+        let [left_hint, _] = hints.as_slice() else {
             return Ok(());
         };
         let origin = self.views.get_bounding_client_rect();
-        // Rectangles relative to the views, as the absolutely placed boxes need them.
+        // Rectangles relative to the views, as the absolutely placed box needs them.
         let local = |rect: DomRect| Rect {
             left: rect.left() - origin.left(),
             top: rect.top() - origin.top(),
@@ -247,54 +281,19 @@ impl Comparison {
             local(self.sides[0].canvas.get_bounding_client_rect()),
             local(self.sides[1].canvas.get_bounding_client_rect()),
         ];
-        let tiles = [
-            local(left_hint.get_bounding_client_rect()),
-            local(right_hint.get_bounding_client_rect()),
-        ];
-        let diff_size = local(self.diff.element.get_bounding_client_rect());
-        let zoom_size = local(self.zooms[0].element.get_bounding_client_rect());
-
-        // Both enlarged tiles center on their tile's row and stay within their canvas. The views'
-        // canvases are equally high, so both end up at the same height.
-        let zoom_top = fit(
-            tiles[0].center_y() - zoom_size.height / 2.0,
+        let tile = local(left_hint.get_bounding_client_rect());
+        let size = local(self.container.get_bounding_client_rect());
+        // The views' canvases are equally high, so the first one bounds the box for both.
+        let top = fit(
+            tile.center_y() - size.height / 2.0,
             canvases[0].top,
-            canvases[0].bottom() - zoom_size.height,
+            canvases[0].bottom() - size.height,
         );
-        // The difference's image lines up with the enlarged tiles' images. Its stats hang below.
-        let (zoom_image_offset, image_height) = self.zooms[0].image_offset();
-        let (diff_image_offset, _) = self.diff.image_offset();
+        // The panels are equally wide, so the box's middle is the difference's middle.
         let middle = (canvases[0].right() + canvases[1].left) / 2.0;
-        let diff = Rect {
-            left: middle - diff_size.width / 2.0,
-            top: zoom_top + zoom_image_offset - diff_image_offset,
-            ..diff_size
-        };
-        self.diff.place(diff.left, diff.top)?;
-        let image_middle = zoom_top + zoom_image_offset + image_height / 2.0;
-
-        // Each enlarged tile centers on its tile, stays within its canvas, and leaves room for
-        // the difference, which takes precedence when the window is narrow.
-        let ranges = [
-            (canvases[0].left, diff.left - GAP - zoom_size.width),
-            (diff.right() + GAP, canvases[1].right() - zoom_size.width),
-        ];
-        for (i, (zoom, (min_left, max_left))) in self.zooms.iter().zip(ranges).enumerate() {
-            let left = fit(
-                tiles[i].center_x() - zoom_size.width / 2.0,
-                min_left,
-                max_left,
-            );
-            zoom.place(left, zoom_top)?;
-            let (from, to) = if i == 0 {
-                (left + zoom_size.width, diff.left)
-            } else {
-                (left, diff.right())
-            };
-            self.connectors[i]
-                .set_attribute("d", &curve((from, image_middle), (to, image_middle)))?;
-        }
-        Ok(())
+        let left = middle - size.width / 2.0;
+        self.container
+            .set_attribute("style", &format!("left: {left}px; top: {top}px"))
     }
 }
 
@@ -316,10 +315,6 @@ impl Rect {
         self.top + self.height
     }
 
-    fn center_x(&self) -> f64 {
-        self.left + self.width / 2.0
-    }
-
     fn center_y(&self) -> f64 {
         self.top + self.height / 2.0
     }
@@ -328,15 +323,6 @@ impl Rect {
 /// `value` limited to `min..=max`. If the range is empty, `max` wins.
 fn fit(value: f64, min: f64, max: f64) -> f64 {
     value.max(min).min(max)
-}
-
-/// An SVG path from `from` to `to` that leaves and arrives horizontally.
-fn curve(from: (f64, f64), to: (f64, f64)) -> String {
-    let middle = (from.0 + to.0) / 2.0;
-    format!(
-        "M {} {} C {middle} {}, {middle} {}, {} {}",
-        from.0, from.1, from.1, to.1, to.0, to.1
-    )
 }
 
 /// How two images differ.
@@ -367,7 +353,7 @@ fn difference(a: &[u8], b: &[u8], out: &mut [u8]) -> Stats {
             stats.differing += 1;
         }
         let gray = (a[0] as u32 * 54 + a[1] as u32 * 183 + a[2] as u32 * 19) >> 8;
-        let faded = 255 - (255 - gray) / 4;
+        let faded = 255 - (255 - gray) / 8;
         let strength = (delta as u32 * GAIN).min(255);
         let mix = |to: u32| ((faded * (255 - strength) + to * strength) / 255) as u8;
         out.copy_from_slice(&[mix(220), mix(20), mix(20), 255]);
@@ -375,40 +361,52 @@ fn difference(a: &[u8], b: &[u8], out: &mut [u8]) -> Stats {
     stats
 }
 
-/// Sets `hovered` to the tile whose hint the pointer enters, and to `None` when the pointer enters
-/// a canvas where it has no tile, or leaves `views`. Between the views, the tile stays. The boxes let the pointer through, so the tile under the pointer is always the one
-/// compared.
-fn follow_pointer(views: &Element, hovered: &Rc<Cell<Option<usize>>>) -> Result<(), JsValue> {
-    let over = {
-        let hovered = hovered.clone();
+/// Puts the RGBA `pixels` of a `width` × `height` image into `context`.
+fn put_pixels(
+    context: &CanvasRenderingContext2d,
+    pixels: &[u8],
+    width: f64,
+    height: f64,
+) -> Result<(), JsValue> {
+    let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
+        Clamped(pixels),
+        width as u32,
+        height as u32,
+    )?;
+    context.put_image_data(&image, 0.0, 0.0)
+}
+
+/// Sets `selected` to the tile whose hint a click lands on, when no tile is selected. Otherwise a
+/// click anywhere, or Esc, sets it to `None`. The boxes let clicks through to the hints below them.
+fn follow_clicks(document: &Document, selected: &Rc<Cell<Option<usize>>>) -> Result<(), JsValue> {
+    let click = {
+        let selected = selected.clone();
         Closure::<dyn Fn(web_sys::Event)>::new(move |event: web_sys::Event| {
-            let Some(element) = event
+            if selected.get().is_some() {
+                selected.set(None);
+                return;
+            }
+            let tile = event
                 .target()
                 .and_then(|target| target.dyn_into::<Element>().ok())
-            else {
-                return;
-            };
-            if let Some(tile) = element
-                .get_attribute("data-tile")
-                .and_then(|tile| tile.parse().ok())
-            {
-                hovered.set(Some(tile));
-            } else if element.tag_name() == "CANVAS" {
-                // The hints cover every tile, so the canvas shows through only where the last
-                // row has no tiles.
-                hovered.set(None);
+                .and_then(|element| element.get_attribute("data-tile"))
+                .and_then(|tile| tile.parse().ok());
+            selected.set(tile);
+        })
+    };
+    let key = {
+        let selected = selected.clone();
+        Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
+            if event.key() == "Escape" {
+                selected.set(None);
             }
         })
     };
-    let leave = {
-        let hovered = hovered.clone();
-        Closure::<dyn Fn(web_sys::Event)>::new(move |_: web_sys::Event| hovered.set(None))
-    };
-    views.add_event_listener_with_callback("mouseover", over.as_ref().unchecked_ref())?;
-    views.add_event_listener_with_callback("mouseleave", leave.as_ref().unchecked_ref())?;
+    document.add_event_listener_with_callback("click", click.as_ref().unchecked_ref())?;
+    document.add_event_listener_with_callback("keydown", key.as_ref().unchecked_ref())?;
     // The listeners live as long as the page.
-    over.forget();
-    leave.forget();
+    click.forget();
+    key.forget();
     Ok(())
 }
 

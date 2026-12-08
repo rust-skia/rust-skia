@@ -75,6 +75,7 @@ pub async fn start() -> Result<(), JsValue> {
             &document,
             &views_element,
             [first.side(), second.side()],
+            gallery::Resources::load(None),
         )?),
         _ => None,
     };
@@ -91,7 +92,7 @@ pub async fn start() -> Result<(), JsValue> {
             }
         }
         if let Some(comparison) = &mut comparison {
-            comparison.update()?;
+            comparison.update(seconds)?;
         }
     }
     // A Graphite context that never yields aborts when it is dropped with GPU work in flight, so
@@ -201,7 +202,8 @@ impl View {
         let mut context = graphite::wgpu::context_factory::make_wgpu(&device, &queue, None)
             .ok_or("no Graphite context for the wgpu device")?;
         let mut recorder = context.make_recorder(None).ok_or("no recorder")?;
-        let resources = (scene == Scene::Gallery).then(|| gallery::Resources::load(&mut recorder));
+        let resources =
+            (scene == Scene::Gallery).then(|| gallery::Resources::load(Some(&mut recorder)));
         let offscreen = if config.usage.contains(copyable) {
             None
         } else {

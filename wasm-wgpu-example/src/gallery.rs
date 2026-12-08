@@ -37,8 +37,9 @@ const WOFF2: &[u8] = include_bytes!("../../skia-bindings/skia/resources/fonts/Sp
 #[cfg(feature = "full")]
 const WEBP: &[u8] = include_bytes!("../../skia-bindings/skia/resources/images/color_wheel.webp");
 
-/// What the tiles draw with: a font for the labels and text, and images that are uploaded to the
-/// GPU with mipmaps, because Graphite draws no raster image without an image provider.
+/// What the tiles draw with: a font for the labels and text, and images. For Graphite, the images
+/// are uploaded to the GPU with mipmaps, because Graphite draws no raster image without an image
+/// provider. A CPU canvas draws the decoded images as they are.
 pub struct Resources {
     typeface: Option<Typeface>,
     png: Option<Image>,
@@ -55,7 +56,8 @@ pub struct Resources {
 }
 
 impl Resources {
-    pub fn load(recorder: &mut Recorder) -> Self {
+    /// Loads the resources for Graphite's `recorder`, or for a CPU canvas if it is `None`.
+    pub fn load(mut recorder: Option<&mut Recorder>) -> Self {
         let typeface = FontMgr::new().new_from_data(Data::new_copy(ROBOTO), None);
         if typeface.is_none() {
             web_sys::console::error_1(&"gallery: the font did not load, text is missing".into());
@@ -63,6 +65,9 @@ impl Resources {
         let png = Image::from_encoded(Data::new_copy(PNG));
         let jpeg = Image::from_encoded(Data::new_copy(JPEG));
         let mut upload = |image: Option<Image>| {
+            let Some(recorder) = recorder.as_deref_mut() else {
+                return image;
+            };
             let texture =
                 recorder.texture_from_image(&image?, RequiredProperties { mipmapped: true });
             if texture.is_none() {
@@ -386,25 +391,48 @@ fn origin(i: usize) -> Point {
 pub fn draw(canvas: &Canvas, resources: &Resources, seconds: f32) {
     canvas.clear(Color::WHITE);
     let label_font = resources.font(13.0);
+    for (i, tile) in TILES.iter().enumerate() {
+        canvas.save();
+        canvas.translate(origin(i));
+        draw_framed(canvas, tile, label_font.as_ref(), resources, seconds);
+        canvas.restore();
+    }
+}
+
+/// Draws tile number `tile` alone, at the canvas's origin, as `draw` draws it in the gallery.
+pub fn draw_tile(canvas: &Canvas, resources: &Resources, tile: usize, seconds: f32) {
+    canvas.clear(Color::WHITE);
+    canvas.save();
+    draw_framed(
+        canvas,
+        &TILES[tile],
+        resources.font(13.0).as_ref(),
+        resources,
+        seconds,
+    );
+    canvas.restore();
+}
+
+/// Draws `tile` with its frame and label, clipped to its bounds.
+fn draw_framed(
+    canvas: &Canvas,
+    tile: &Tile,
+    label_font: Option<&Font>,
+    resources: &Resources,
+    seconds: f32,
+) {
     let mut frame = Paint::default();
     frame
         .set_style(PaintStyle::Stroke)
         .set_color(Color::LIGHT_GRAY);
-    let label_paint = Paint::default();
-
-    for (i, tile) in TILES.iter().enumerate() {
-        canvas.save();
-        canvas.translate(origin(i));
-        let bounds = Rect::from_wh(TILE.0, TILE.1);
-        canvas.draw_rect(bounds.with_inset((0.5, 0.5)), &frame);
-        if let Some(font) = &label_font {
-            canvas.draw_str(tile.name, (10.0, TILE.1 - 12.0), font, &label_paint);
-        }
-        canvas.clip_rect(bounds, None, None);
-        canvas.translate((10.0, 10.0));
-        (tile.draw)(canvas, resources, seconds);
-        canvas.restore();
+    let bounds = Rect::from_wh(TILE.0, TILE.1);
+    canvas.draw_rect(bounds.with_inset((0.5, 0.5)), &frame);
+    if let Some(font) = label_font {
+        canvas.draw_str(tile.name, (10.0, TILE.1 - 12.0), font, &Paint::default());
     }
+    canvas.clip_rect(bounds, None, None);
+    canvas.translate((10.0, 10.0));
+    (tile.draw)(canvas, resources, seconds);
 }
 
 fn paint(color: Color) -> Paint {

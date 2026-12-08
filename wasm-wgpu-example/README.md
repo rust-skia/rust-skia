@@ -52,9 +52,13 @@ gradients, blend modes, image filters, or text.
 `src/gallery.rs` documents what each tile checks and what a failure looks like, and the page shows
 that text when the pointer rests on a tile.
 
-While the pointer is over a tile, the page compares it between the two backends.
-It enlarges the tile from each backend and shows between them how their pixels differ, amplified
-eight times, with the share of pixels that differ.
+A click on a tile compares it between the two backends, and the next click or Esc ends the
+comparison.
+The page shows how the tile's pixels differ, amplified eight times, with the share of pixels that
+differ, and the tile from each backend enlarged on either side.
+Below them it shows the tile as Skia draws it on the CPU, between how each backend differs from it.
+A tile that differs from the CPU's on both backends points to Skia itself, one that differs on one
+backend to that backend.
 
 The query string selects what runs:
 
