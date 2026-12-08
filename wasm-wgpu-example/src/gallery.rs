@@ -17,9 +17,9 @@ use skia_safe::vertices::VertexMode;
 use skia_safe::{
     BlendMode, BlurStyle, Canvas, ClipOp, Color, Color4f, ColorChannel, ColorSpace, CubicResampler,
     Data, FilterMode, Font, FontMgr, Image, ImageFilter, MaskFilter, Matrix, MipmapMode, Paint,
-    PaintStyle, PathBuilder, PathEffect, PathFillType, Picture, PictureRecorder, Point, Point3,
-    RRect, RSXform, Rect, RuntimeEffect, SamplingOptions, Shader, TileMode, Typeface, Vector,
-    Vertices, color_filters, gradient_shader, image_filters, shaders,
+    PaintStyle, Path, PathBuilder, PathEffect, PathFillType, Picture, PictureRecorder, Point,
+    Point3, RRect, RSXform, Rect, RuntimeEffect, SamplingOptions, Shader, TileMode, Typeface,
+    Vector, Vertices, color_filters, gradient_shader, image_filters, shaders,
 };
 
 /// The size of one tile, its label included.
@@ -450,6 +450,19 @@ fn stroke(color: Color, width: f32) -> Paint {
     paint
 }
 
+/// An anti-aliased paint that fills with `shader`, for the tiles that draw gradients, images, and
+/// other shaders.
+fn shaded(shader: impl Into<Option<Shader>>) -> Paint {
+    let mut paint = paint(Color::BLACK);
+    paint.set_shader(shader);
+    paint
+}
+
+/// A linear gradient through evenly spaced `colors`, which keeps the end colors beyond `points`.
+fn linear(points: (impl Into<Point>, impl Into<Point>), colors: &[Color]) -> Option<Shader> {
+    Shader::linear_gradient(points, colors, None, TileMode::Clamp, None, None)
+}
+
 const BLUE: Color = Color::new(0xff_33_66_cc);
 const RED: Color = Color::new(0xff_dd_33_33);
 const GREEN: Color = Color::new(0xff_33_aa_55);
@@ -464,7 +477,7 @@ const RAINBOW: [Color; 7] = [
     Color::MAGENTA,
 ];
 
-fn star(center: Point, outer: f32, inner: f32, points: usize) -> PathBuilder {
+fn star(center: Point, outer: f32, inner: f32, points: usize) -> Path {
     let mut builder = PathBuilder::new();
     for i in 0..points * 2 {
         let radius = if i % 2 == 0 { outer } else { inner };
@@ -477,7 +490,7 @@ fn star(center: Point, outer: f32, inner: f32, points: usize) -> PathBuilder {
         }
     }
     builder.close();
-    builder
+    builder.detach()
 }
 
 fn rects(canvas: &Canvas, _: &Resources, seconds: f32) {
@@ -560,20 +573,17 @@ fn strokes(canvas: &Canvas, _: &Resources, _: f32) {
 }
 
 fn filled_paths(canvas: &Canvas, _: &Resources, _: f32) {
-    let mut winding = star(Point::new(35.0, 40.0), 35.0, 14.0, 5);
-    canvas.draw_path(&winding.detach(), &paint(BLUE));
+    canvas.draw_path(&star(Point::new(35.0, 40.0), 35.0, 14.0, 5), &paint(BLUE));
 
-    let mut even_odd = PathBuilder::new();
-    for i in 0..5 {
+    // A pentagram, whose crossing edges leave its center unfilled under the even-odd rule.
+    let pentagram: [Point; 5] = std::array::from_fn(|i| {
         let angle = i as f32 * 4.0 * std::f32::consts::PI / 5.0 - std::f32::consts::FRAC_PI_2;
-        let point = (110.0 + angle.cos() * 35.0, 40.0 + angle.sin() * 35.0);
-        if i == 0 {
-            even_odd.move_to(point);
-        } else {
-            even_odd.line_to(point);
-        }
-    }
-    even_odd.close().set_fill_type(PathFillType::EvenOdd);
+        Point::new(110.0 + angle.cos() * 35.0, 40.0 + angle.sin() * 35.0)
+    });
+    let mut even_odd = PathBuilder::new();
+    even_odd
+        .add_polygon(&pentagram, true)
+        .set_fill_type(PathFillType::EvenOdd);
     canvas.draw_path(&even_odd.detach(), &paint(RED));
 
     let mut curves = PathBuilder::new();
@@ -622,7 +632,7 @@ fn stroked_curves(canvas: &Canvas, _: &Resources, seconds: f32) {
     p.set_stroke_join(Join::Round);
     canvas.draw_path(&quads.detach(), &p);
     canvas.draw_path(
-        &star(Point::new(180.0, 85.0), 25.0, 10.0, 7).detach(),
+        &star(Point::new(180.0, 85.0), 25.0, 10.0, 7),
         &stroke(GREEN, 3.0),
     );
 }
@@ -667,9 +677,7 @@ fn linear_gradients(canvas: &Canvas, _: &Resources, _: f32) {
             None,
             None,
         );
-        let mut p = paint(Color::BLACK);
-        p.set_shader(shader);
-        canvas.draw_rect(rect, &p);
+        canvas.draw_rect(rect, &shaded(shader));
     }
     let hard_stops = Shader::linear_gradient(
         ((0.0, 0.0), (220.0, 0.0)),
@@ -679,9 +687,7 @@ fn linear_gradients(canvas: &Canvas, _: &Resources, _: f32) {
         None,
         None,
     );
-    let mut p = paint(Color::BLACK);
-    p.set_shader(hard_stops);
-    canvas.draw_rect(Rect::from_xywh(0.0, 70.0, 220.0, 25.0), &p);
+    canvas.draw_rect(Rect::from_xywh(0.0, 70.0, 220.0, 25.0), &shaded(hard_stops));
     let many: Vec<Color> = (0..20)
         .map(|i| {
             if i % 2 == 0 {
@@ -691,21 +697,14 @@ fn linear_gradients(canvas: &Canvas, _: &Resources, _: f32) {
             }
         })
         .collect();
-    let mut p = paint(Color::BLACK);
-    p.set_shader(Shader::linear_gradient(
-        ((0.0, 100.0), (220.0, 130.0)),
-        &many[..],
-        None,
-        TileMode::Clamp,
-        None,
-        None,
-    ));
-    canvas.draw_rect(Rect::from_xywh(0.0, 100.0, 220.0, 30.0), &p);
+    canvas.draw_rect(
+        Rect::from_xywh(0.0, 100.0, 220.0, 30.0),
+        &shaded(linear(((0.0, 100.0), (220.0, 130.0)), &many)),
+    );
 }
 
 fn other_gradients(canvas: &Canvas, _: &Resources, seconds: f32) {
-    let mut p = paint(Color::BLACK);
-    p.set_shader(Shader::radial_gradient(
+    let radial = Shader::radial_gradient(
         (35.0, 35.0),
         35.0,
         &RAINBOW[..],
@@ -713,9 +712,9 @@ fn other_gradients(canvas: &Canvas, _: &Resources, seconds: f32) {
         TileMode::Clamp,
         None,
         None,
-    ));
-    canvas.draw_circle((35.0, 35.0), 35.0, &p);
-    p.set_shader(Shader::sweep_gradient(
+    );
+    canvas.draw_circle((35.0, 35.0), 35.0, &shaded(radial));
+    let sweep = Shader::sweep_gradient(
         (110.0, 35.0),
         &RAINBOW[..],
         None,
@@ -723,9 +722,9 @@ fn other_gradients(canvas: &Canvas, _: &Resources, seconds: f32) {
         (seconds * 40.0 % 360.0, seconds * 40.0 % 360.0 + 360.0),
         None,
         None,
-    ));
-    canvas.draw_circle((110.0, 35.0), 35.0, &p);
-    p.set_shader(Shader::two_point_conical_gradient(
+    );
+    canvas.draw_circle((110.0, 35.0), 35.0, &shaded(sweep));
+    let conical = Shader::two_point_conical_gradient(
         (165.0, 20.0),
         5.0,
         (185.0, 40.0),
@@ -735,9 +734,9 @@ fn other_gradients(canvas: &Canvas, _: &Resources, seconds: f32) {
         TileMode::Clamp,
         None,
         None,
-    ));
-    canvas.draw_rect(Rect::from_xywh(150.0, 0.0, 70.0, 70.0), &p);
-    p.set_shader(Shader::radial_gradient(
+    );
+    canvas.draw_rect(Rect::from_xywh(150.0, 0.0, 70.0, 70.0), &shaded(conical));
+    let repeated = Shader::radial_gradient(
         (40.0, 105.0),
         12.0,
         &[RED, Color::WHITE][..],
@@ -745,9 +744,9 @@ fn other_gradients(canvas: &Canvas, _: &Resources, seconds: f32) {
         TileMode::Repeat,
         None,
         None,
-    ));
-    canvas.draw_rect(Rect::from_xywh(0.0, 80.0, 100.0, 55.0), &p);
-    p.set_shader(Shader::two_point_conical_gradient(
+    );
+    canvas.draw_rect(Rect::from_xywh(0.0, 80.0, 100.0, 55.0), &shaded(repeated));
+    let mirrored = Shader::two_point_conical_gradient(
         (130.0, 105.0),
         25.0,
         (190.0, 105.0),
@@ -757,8 +756,8 @@ fn other_gradients(canvas: &Canvas, _: &Resources, seconds: f32) {
         TileMode::Mirror,
         None,
         None,
-    ));
-    canvas.draw_rect(Rect::from_xywh(110.0, 80.0, 110.0, 55.0), &p);
+    );
+    canvas.draw_rect(Rect::from_xywh(110.0, 80.0, 110.0, 55.0), &shaded(mirrored));
 }
 
 fn image_sampling(canvas: &Canvas, resources: &Resources, _: f32) {
@@ -801,8 +800,7 @@ fn image_sampling(canvas: &Canvas, resources: &Resources, _: f32) {
 fn image_shader(canvas: &Canvas, resources: &Resources, seconds: f32) {
     let Some(image) = &resources.jpeg else { return };
     let matrix = Matrix::scale((0.2, 0.2));
-    let mut p = paint(Color::BLACK);
-    p.set_shader(image.to_shader(
+    let p = shaded(image.to_shader(
         (TileMode::Repeat, TileMode::Mirror),
         SamplingOptions::new(FilterMode::Linear, MipmapMode::None),
         &matrix,
@@ -821,8 +819,7 @@ fn image_shader(canvas: &Canvas, resources: &Resources, seconds: f32) {
             FilterMode::Linear,
             None,
         );
-        let mut decal = paint(Color::BLACK);
-        decal.set_shader(png.to_shader(
+        let decal = shaded(png.to_shader(
             (TileMode::Decal, TileMode::Clamp),
             SamplingOptions::default(),
             &Matrix::scale((0.15, 0.15)),
@@ -957,10 +954,7 @@ fn image_filters_tile(canvas: &Canvas, _: &Resources, seconds: f32) {
         p.set_image_filter(filter);
         let x = (i % 3) as f32 * 75.0 + 10.0;
         let y = (i / 3) as f32 * 70.0 + 10.0;
-        canvas.draw_path(
-            &star(Point::new(x + 25.0, y + 25.0), 25.0, 10.0, 5).detach(),
-            &p,
-        );
+        canvas.draw_path(&star(Point::new(x + 25.0, y + 25.0), 25.0, 10.0, 5), &p);
     }
 }
 
@@ -982,10 +976,7 @@ fn mask_filters(canvas: &Canvas, _: &Resources, _: f32) {
         p.set_color(RED);
         canvas.draw_circle((x + 20.0, 80.0), 18.0, &p);
         p.set_color(GREEN);
-        canvas.draw_path(
-            &star(Point::new(x + 20.0, 120.0), 18.0, 7.0, 5).detach(),
-            &p,
-        );
+        canvas.draw_path(&star(Point::new(x + 20.0, 120.0), 18.0, 7.0, 5), &p);
     }
 }
 
@@ -1013,8 +1004,7 @@ fn shadows(canvas: &Canvas, _: &Resources, seconds: f32) {
         );
         canvas.draw_path(&path, &paint(Color::new(0xff_ee_ee_ff)));
     }
-    let mut builder = star(Point::new(110.0, 115.0), 22.0, 10.0, 6);
-    let path = builder.detach();
+    let path = star(Point::new(110.0, 115.0), 22.0, 10.0, 6);
     shadow_utils::draw_shadow(
         canvas,
         &path,
@@ -1038,15 +1028,7 @@ fn text(canvas: &Canvas, resources: &Resources, seconds: f32) {
         canvas.draw_str("Graphite text", (0.0, 12.0 + i as f32 * 22.0), &font, &p);
     }
     let big = Font::from_typeface(typeface.clone(), 64.0);
-    let mut gradient = paint(Color::BLACK);
-    gradient.set_shader(Shader::linear_gradient(
-        ((0.0, 80.0), (110.0, 130.0)),
-        &RAINBOW[..],
-        None,
-        TileMode::Clamp,
-        None,
-        None,
-    ));
+    let gradient = shaded(linear(((0.0, 80.0), (110.0, 130.0)), &RAINBOW));
     canvas.draw_str("Ag", (0.0, 128.0), &big, &gradient);
     canvas.draw_str("Ag", (90.0, 128.0), &big, &stroke(BLUE, 1.5));
     canvas.save();
@@ -1092,11 +1074,9 @@ fn runtime_shader(canvas: &Canvas, resources: &Resources, seconds: f32) {
         &[ChildPtr::from(child)],
         None,
     );
-    let mut p = paint(Color::BLACK);
-    p.set_shader(shader);
     canvas.draw_rrect(
         RRect::new_rect_xy(Rect::from_wh(AREA.0, AREA.1), 20.0, 20.0),
-        &p,
+        &shaded(shader),
     );
 }
 
@@ -1136,28 +1116,17 @@ fn runtime_blender(canvas: &Canvas, resources: &Resources, _: f32) {
 }
 
 fn noise(canvas: &Canvas, _: &Resources, _: f32) {
-    let mut p = paint(Color::BLACK);
-    p.set_shader(shaders::fractal_noise((0.05, 0.05), 4, 0.0, None));
-    canvas.draw_rect(Rect::from_xywh(0.0, 0.0, 105.0, 140.0), &p);
-    p.set_shader(shaders::turbulence(
-        (0.03, 0.08),
-        3,
-        2.0,
-        skia_safe::ISize::new(64, 64),
-    ));
-    canvas.draw_rect(Rect::from_xywh(115.0, 0.0, 105.0, 140.0), &p);
+    let fractal = shaders::fractal_noise((0.05, 0.05), 4, 0.0, None);
+    canvas.draw_rect(Rect::from_xywh(0.0, 0.0, 105.0, 140.0), &shaded(fractal));
+    let turbulence = shaders::turbulence((0.03, 0.08), 3, 2.0, skia_safe::ISize::new(64, 64));
+    canvas.draw_rect(
+        Rect::from_xywh(115.0, 0.0, 105.0, 140.0),
+        &shaded(turbulence),
+    );
 }
 
 fn clips(canvas: &Canvas, _: &Resources, seconds: f32) {
-    let mut p = paint(Color::BLACK);
-    p.set_shader(Shader::linear_gradient(
-        ((0.0, 0.0), (220.0, 140.0)),
-        &RAINBOW[..],
-        None,
-        TileMode::Clamp,
-        None,
-        None,
-    ));
+    let p = shaded(linear(((0.0, 0.0), (220.0, 140.0)), &RAINBOW));
     canvas.save();
     canvas.clip_rrect(
         RRect::new_rect_xy(Rect::from_xywh(0.0, 0.0, 65.0, 65.0), 15.0, 15.0),
@@ -1168,7 +1137,7 @@ fn clips(canvas: &Canvas, _: &Resources, seconds: f32) {
     canvas.restore();
 
     canvas.save();
-    let star_path = star(Point::new(110.0, 35.0), 35.0, 15.0, 5).detach();
+    let star_path = star(Point::new(110.0, 35.0), 35.0, 15.0, 5);
     canvas.clip_path(&star_path, ClipOp::Intersect, true);
     canvas.draw_paint(&p);
     canvas.restore();
@@ -1189,7 +1158,7 @@ fn clips(canvas: &Canvas, _: &Resources, seconds: f32) {
     canvas.clip_rect(Rect::from_xywh(-50.0, -25.0, 100.0, 50.0), None, true);
     canvas.rotate(-seconds * 40.0, None);
     canvas.clip_path(
-        &star(Point::new(0.0, 0.0), 40.0, 20.0, 8).detach(),
+        &star(Point::new(0.0, 0.0), 40.0, 20.0, 8),
         ClipOp::Intersect,
         false,
     );
@@ -1276,8 +1245,7 @@ fn vertices(canvas: &Canvas, resources: &Resources, _: f32) {
             &colors,
             Some(&[0, 1, 2, 1, 3, 2]),
         );
-        let mut p = paint(Color::BLACK);
-        p.set_shader(image.to_shader(None, SamplingOptions::default(), None));
+        let p = shaded(image.to_shader(None, SamplingOptions::default(), None));
         canvas.draw_vertices(&vertices, BlendMode::Modulate, &p);
 
         let xforms: Vec<RSXform> = (0..4)
@@ -1331,8 +1299,7 @@ fn pictures(canvas: &Canvas, resources: &Resources, seconds: f32) {
         .post_translate((50.0, 0.0))
         .to_owned();
     canvas.draw_picture(picture, Some(&matrix), None);
-    let mut p = paint(Color::BLACK);
-    p.set_shader(picture.to_shader(
+    let p = shaded(picture.to_shader(
         (TileMode::Repeat, TileMode::Mirror),
         FilterMode::Linear,
         &Matrix::rotate_deg(seconds * 10.0),
@@ -1417,7 +1384,7 @@ fn perspective(canvas: &Canvas, resources: &Resources, seconds: f32) {
     );
     canvas.draw_circle((40.0, 105.0), 25.0, &paint(RED));
     canvas.draw_path(
-        &star(Point::new(140.0, 100.0), 30.0, 12.0, 5).detach(),
+        &star(Point::new(140.0, 100.0), 30.0, 12.0, 5),
         &paint(GREEN),
     );
     if let Some(font) = resources.font(20.0) {
@@ -1440,14 +1407,8 @@ fn thin_shapes(canvas: &Canvas, _: &Resources, _: f32) {
     }
     let mut no_aa = paint(RED);
     no_aa.set_anti_alias(false);
-    canvas.draw_path(
-        &star(Point::new(130.0, 70.0), 25.0, 10.0, 5).detach(),
-        &no_aa,
-    );
-    canvas.draw_path(
-        &star(Point::new(190.0, 70.0), 25.0, 10.0, 5).detach(),
-        &paint(RED),
-    );
+    canvas.draw_path(&star(Point::new(130.0, 70.0), 25.0, 10.0, 5), &no_aa);
+    canvas.draw_path(&star(Point::new(190.0, 70.0), 25.0, 10.0, 5), &paint(RED));
     canvas.draw_rect(Rect::from_xywh(-1000.0, 110.0, 5000.0, 10.0), &paint(GREEN));
     canvas.draw_circle((50.0, 10000.0), 9900.0, &paint(Color::new(0x40_00_00_ff)));
 }
@@ -1474,8 +1435,7 @@ fn color_spaces(canvas: &Canvas, _: &Resources, _: f32) {
         let p = Paint::new(Color4f::new(0.5, 0.2, 0.8, 1.0), Some(&space));
         canvas.draw_rect(Rect::from_xywh(i as f32 * 75.0, 75.0, 65.0, 60.0), &p);
     }
-    let mut p = paint(Color::BLACK);
-    p.set_shader(gradient_shader::linear_with_interpolation(
+    let p = shaded(gradient_shader::linear_with_interpolation(
         ((150.0, 0.0), (220.0, 0.0)),
         (
             &[Color4f::from(Color::RED), Color4f::from(Color::BLUE)][..],
