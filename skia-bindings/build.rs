@@ -185,7 +185,7 @@ fn build_from_source(
         offline,
     );
     if final_configuration.target.architecture == "wasm32" {
-        binaries_config.copy_emscripten_ninja_archives_for_linking();
+        binaries_config.copy_wasm_ninja_archives_for_linking();
     }
 
     final_configuration

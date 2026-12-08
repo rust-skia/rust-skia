@@ -137,7 +137,7 @@ impl BinariesConfiguration {
         cargo::add_link_libs(&self.link_libraries);
     }
 
-    pub fn copy_emscripten_ninja_archives_for_linking(&self) {
+    pub fn copy_wasm_ninja_archives_for_linking(&self) {
         // Since Skia milestone 148, the wasm GN toolchain emits static archives as
         // `*.wasm.a`.
         for lib in &self.ninja_built_libraries {
@@ -145,7 +145,7 @@ impl BinariesConfiguration {
             let to = self.output_directory.join(format!("lib{lib}.a"));
             fs::copy(&from, &to).unwrap_or_else(|e| {
                 panic!(
-                    "failed to prepare emscripten archive for linking: from '{}' to '{}': {}",
+                    "failed to prepare the WebAssembly archive for linking: from '{}' to '{}': {}",
                     from.display(),
                     to.display(),
                     e
