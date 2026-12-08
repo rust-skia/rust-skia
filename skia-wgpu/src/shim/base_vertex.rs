@@ -8,8 +8,8 @@
 //!
 //! The emulation moves the data instead of the indices. Before an indexed draw, it binds each
 //! per-vertex buffer again at `base_vertex * stride` bytes past the offset that Skia bound it at,
-//! and then draws with a base vertex of 0. Per-instance buffers stay as they are, because the base
-//! vertex does not apply to them. A buffer is bound again only when its shift changes, so
+//! and then draws with a base vertex of 0. Per-instance buffers stay at Skia's binding, because the
+//! base vertex does not apply to them. A buffer is bound again only when its shift changes, so
 //! consecutive draws with the same base vertex cost nothing extra.
 
 use std::sync::Arc;
@@ -41,27 +41,37 @@ pub fn is_needed(backend: wgpu::Backend) -> bool {
     backend == wgpu::Backend::Gl
 }
 
-/// A vertex buffer as Skia bound it to a slot.
+/// A vertex buffer as Skia bound it to a slot, and how far the emulation shifted it.
 #[derive(Debug)]
 struct Binding {
     buffer: wgpu::Buffer,
     offset: u64,
-    /// `None` binds the rest of the buffer.
-    size: Option<u64>,
+    /// The bound size, resolved from "the rest of the buffer" if Skia gave none.
+    size: u64,
+    /// How many bytes past `offset` the slot is currently bound at.
+    shift: u64,
+}
+
+impl Binding {
+    /// The part of the buffer that the slot is bound to with the current shift.
+    fn slice(&self) -> wgpu::BufferSlice<'_> {
+        self.buffer
+            .slice(self.offset + self.shift..self.offset + self.size)
+    }
 }
 
 /// The state of the emulation in one render pass.
 #[derive(Debug, Default)]
 pub struct BaseVertexEmulation {
-    /// The vertex buffer that Skia bound to each slot.
+    /// The vertex buffer bound to each slot, `None` for a slot without one.
     bindings: Vec<Option<Binding>>,
-    /// How many bytes past Skia's offset each slot is currently bound at.
-    shifts: Vec<u64>,
-    /// The strides of the current pipeline.
+    /// The strides of the current pipeline, `None` before the pass sets one.
     strides: Option<VertexStrides>,
 }
 
 impl BaseVertexEmulation {
+    /// Records the strides of the pipeline that the following draws use. The bindings stay as they
+    /// are until the next draw, which shifts or restores each of them for this pipeline.
     pub fn set_pipeline(&mut self, strides: VertexStrides) {
         self.strides = Some(strides);
     }
@@ -76,56 +86,94 @@ impl BaseVertexEmulation {
         let slot = slot as usize;
         if self.bindings.len() <= slot {
             self.bindings.resize_with(slot + 1, || None);
-            self.shifts.resize(slot + 1, 0);
         }
-        self.bindings[slot] = buffer.map(|(buffer, offset, size)| Binding {
+        let binding = buffer.map(|(buffer, offset, size)| Binding {
             buffer: buffer.clone(),
             offset,
-            size,
+            size: bound_size(buffer.size(), offset, size),
+            shift: 0,
         });
-        self.shifts[slot] = 0;
-        pass.set_vertex_buffer(slot as u32, buffer.map(|(b, o, s)| slice(b, o, s, 0)));
+        pass.set_vertex_buffer(slot as u32, binding.as_ref().map(Binding::slice));
+        self.bindings[slot] = binding;
     }
 
     /// Binds every per-vertex buffer of the current pipeline `base_vertex` vertices further, and
-    /// returns the base vertex to draw with, which is 0 unless `base_vertex` is negative. A
-    /// negative base vertex is passed on unchanged, because a buffer cannot be bound before its
-    /// start. Draws without indices pass 0 here, which restores the bindings that Skia made.
+    /// returns the base vertex to draw with.
+    ///
+    /// Every other bound slot returns to Skia's binding, because Graphite binds a buffer again
+    /// only when it changes, and a slot that a former pipeline shifted may advance per instance
+    /// now. A negative base vertex cannot be emulated, because a buffer cannot be bound before its
+    /// start. It is returned unchanged, with all slots at Skia's bindings. Draws without indices
+    /// pass 0, which also restores Skia's bindings.
     pub fn apply(&mut self, pass: &mut compat::RenderPass, base_vertex: i32) -> i32 {
-        let Ok(base) = u64::try_from(base_vertex) else {
-            return base_vertex;
+        let (base, draw_base_vertex) = match u64::try_from(base_vertex) {
+            Ok(base) => (base, 0),
+            Err(_) => (0, base_vertex),
         };
-        let Some(strides) = &self.strides else {
-            return base_vertex;
-        };
-        for (slot, stride) in strides.iter().enumerate() {
-            let (Some(stride), Some(Some(binding))) = (stride, self.bindings.get(slot)) else {
+        let strides = self.strides.as_deref().unwrap_or_default();
+        for (slot, binding) in self.bindings.iter_mut().enumerate() {
+            let Some(binding) = binding else {
                 continue;
             };
-            let shift = base * stride;
-            // A shift past the end leaves the binding to `wgpu`'s validation of the draw.
-            if binding.size.is_some_and(|size| shift >= size) {
-                continue;
-            }
-            if self.shifts[slot] != shift {
-                self.shifts[slot] = shift;
-                let data = slice(&binding.buffer, binding.offset, binding.size, shift);
-                pass.set_vertex_buffer(slot as u32, Some(data));
+            let stride = strides.get(slot).copied().flatten();
+            let shift = slot_shift(stride, binding.size, binding.shift, base);
+            if shift != binding.shift {
+                binding.shift = shift;
+                pass.set_vertex_buffer(slot as u32, Some(binding.slice()));
             }
         }
-        0
+        draw_base_vertex
     }
 }
 
-/// The part of `buffer` that starts `shift` bytes past `offset`.
-fn slice(
-    buffer: &wgpu::Buffer,
-    offset: u64,
-    size: Option<u64>,
-    shift: u64,
-) -> wgpu::BufferSlice<'_> {
-    match size {
-        Some(size) => buffer.slice(offset + shift..offset + size),
-        None => buffer.slice(offset + shift..),
+/// The shift in bytes that a bound slot needs for a draw with the base vertex `base`, given the
+/// slot's per-vertex `stride` under the current pipeline (`None` if its data does not advance
+/// per vertex), its bound `size`, and its `current_shift`.
+///
+/// A shift that reaches the end of the bound range keeps the current shift, because `wgpu`
+/// panics on a slice beyond its buffer. Such a draw reads past its data with any base vertex.
+fn slot_shift(stride: Option<u64>, size: u64, current_shift: u64, base: u64) -> u64 {
+    let Some(stride) = stride else {
+        return 0;
+    };
+    let shift = base * stride;
+    if shift >= size { current_shift } else { shift }
+}
+
+/// The size of a binding at `offset` into a buffer of `buffer_size` bytes. A `size` of `None`
+/// binds the rest of the buffer.
+fn bound_size(buffer_size: u64, offset: u64, size: Option<u64>) -> u64 {
+    size.unwrap_or(buffer_size - offset)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bound_size, slot_shift};
+
+    /// Graphite binds a vertex buffer again only when it changes. A slot that a per-vertex
+    /// pipeline shifted must return to Skia's binding under a pipeline whose data in that slot
+    /// advances per instance, or the instanced draw reads from the shifted offset.
+    #[test]
+    fn slot_without_stride_returns_to_skias_binding() {
+        let shifted = slot_shift(Some(16), 1024, 0, 4);
+        assert_eq!(shifted, 64);
+        assert_eq!(slot_shift(None, 1024, shifted, 4), 0);
+    }
+
+    #[test]
+    fn draw_without_base_vertex_returns_to_skias_binding() {
+        assert_eq!(slot_shift(Some(16), 1024, 64, 0), 0);
+    }
+
+    /// A shift past the end keeps the slot's binding, whether Skia gave the size or bound the rest
+    /// of the buffer.
+    #[test]
+    fn shift_past_the_end_is_skipped() {
+        let given = bound_size(1024, 256, Some(64));
+        let rest = bound_size(1024, 256, None);
+        assert_eq!(rest, 768);
+        assert_eq!(slot_shift(Some(16), given, 32, 4), 32);
+        assert_eq!(slot_shift(Some(16), rest, 32, 48), 32);
+        assert_eq!(slot_shift(Some(16), rest, 32, 47), 752);
     }
 }
