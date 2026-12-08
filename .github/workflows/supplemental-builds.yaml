@@ -97,13 +97,15 @@ jobs:
     - name: Install wasm32-unknown-unknown Target
       run: rustup target add wasm32-unknown-unknown
 
+    # The image installs the WASI SDK at `/opt/wasi-sdk`, where the build finds it.
     - name: 'Build with Target wasm32-unknown-unknown'
       shell: bash
       run: |
-        source /emsdk/emsdk_env.sh && cd wasm-wgpu-example && cargo build --target wasm32-unknown-unknown
+        cd wasm-wgpu-example && cargo build --target wasm32-unknown-unknown
 
-    # An import from any other module is a function that neither Emscripten's libc nor
-    # `skia-bindings/src/wasm_libc.rs` supplies, which the browser can't resolve.
+    # An import from any other module is a function that `skia-bindings/src/wasm_libc.rs` does
+    # not supply for the WASI SDK's libc, which the browser can't resolve. The check uses the
+    # `wasm-dis` of the Emscripten SDK, which the image installs for the Emscripten target.
     - name: 'Check that the module imports only from wasm-bindgen'
       shell: bash
       run: |
