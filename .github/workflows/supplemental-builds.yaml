@@ -98,11 +98,13 @@ jobs:
       run: rustup target add wasm32-unknown-unknown
 
     # The image installs the WASI SDK at `/opt/wasi-sdk`, where the build finds it. The feature
-    # `full` turns on every `skia-safe` feature that the target supports.
+    # `full` turns on every `skia-safe` feature that the target supports. The build is in release,
+    # as the example's README builds it, because clang's optimizations have broken the module in
+    # release only.
     - name: 'Build with Target wasm32-unknown-unknown'
       shell: bash
       run: |
-        cd wasm-wgpu-example && cargo build --target wasm32-unknown-unknown --features full
+        cd wasm-wgpu-example && cargo build --release --target wasm32-unknown-unknown --features full
 
     # An import from any other module is a function that `skia-bindings/src/wasm_libc.rs` does
     # not supply for the WASI SDK's libc, which the browser can't resolve. The check uses the
@@ -111,7 +113,7 @@ jobs:
       shell: bash
       run: |
         source /emsdk/emsdk_env.sh
-        imports=$("$EMSDK/upstream/bin/wasm-dis" wasm-wgpu-example/target/wasm32-unknown-unknown/debug/wasm_wgpu_example.wasm | grep -o '(import "[^"]*"' | sort -u)
+        imports=$("$EMSDK/upstream/bin/wasm-dis" wasm-wgpu-example/target/wasm32-unknown-unknown/release/wasm_wgpu_example.wasm | grep -o '(import "[^"]*"' | sort -u)
         echo "$imports"
         ! echo "$imports" | grep -v '"__wbindgen_'
 
