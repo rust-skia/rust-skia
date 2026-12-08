@@ -120,6 +120,12 @@ The query string selects what runs:
   others, so the example adds them.
   A WebGL2 canvas has only `RENDER_ATTACHMENT`, so on WebGL2 the example draws into an offscreen
   surface and then draws that onto the canvas.
+- The left shadow of the shadows tile flickers while it moves, on every backend.
+  Without Ganesh, Skia's shadow tessellator adds a curve's control points to the outline instead
+  of points on the curve (`src/utils/SkShadowTessellator.cpp`, `handleQuad` and `handleCubic`).
+  After the tessellator snaps the points to 1/16 pixel, the outline of a rounded rectangle turns
+  concave at some heights, and the shadow of an opaque occluder then takes a different shape.
+  Upstream Skia has the same code.
 - The comparison reads the canvases right after each frame, because the browser keeps their pixels
   readable only until it shows them.
   After the last frame of `frames=N`, the comparison no longer changes.

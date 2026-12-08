@@ -224,7 +224,10 @@ const TILES: &[Tile] = &[
         name: "shadows",
         checks: "Ambient and spot shadows of an opaque and a transparent occluder at animated \
             heights, and of a star. Skia draws them as analytic blurs or as tessellated geometry \
-            with the falloff in its vertex colors. Wrong: no shadows, or hard-edged ones.",
+            with the falloff in its vertex colors. Wrong: no shadows, or hard-edged ones. The \
+            opaque occluder's shadow flickers on every backend, a bug in Skia: without Ganesh, its \
+            shadow tessellator doesn't flatten the rrect's corners, and the outline turns concave \
+            at some heights.",
         draw: shadows,
     },
     Tile {
