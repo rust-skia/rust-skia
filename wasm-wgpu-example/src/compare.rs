@@ -17,6 +17,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use js_sys::Uint8ClampedArray;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::{Clamped, JsCast};
 use web_sys::{CanvasRenderingContext2d, Document, DomRect, Element, HtmlCanvasElement};
@@ -207,7 +208,11 @@ impl Comparison {
                     h,
                 )?;
             let image = self.scratch.get_image_data(0.0, 0.0, w, h)?;
-            pixels.copy_from_slice(&image.data());
+            // `ImageData::data` would copy the pixels into a new `Vec`, so the JavaScript array
+            // is copied into `pixels` directly.
+            js_sys::Reflect::get(&image, &"data".into())?
+                .unchecked_into::<Uint8ClampedArray>()
+                .copy_to(pixels);
         }
         for panel in &self.panels {
             match panel.shows {
