@@ -23,6 +23,7 @@ pub mod linux;
 pub mod macos;
 mod ohos;
 pub mod visionos;
+pub mod wasm32_unknown_unknown;
 mod windows;
 
 /// Returns the list of redundant features for the given platform.
@@ -64,6 +65,15 @@ pub fn builds_freetype_alongside_native(target: &Target, features: &Features) ->
         && features[feature::FREETYPE_ALONGSIDE_NATIVE]
 }
 
+/// Runs the target platform's preparations for the build script. Call it once, before anything
+/// loads libclang, because a platform may select the libclang that bindgen uses.
+pub fn prepare_build(target: &Target) {
+    // `src/wasm_libc.rs` is compiled under this configuration name. rustc checks the name on
+    // every target, so every target declares it.
+    println!("cargo:rustc-check-cfg=cfg(skia_wasm_libc)");
+    details(target).prepare_build();
+}
+
 pub fn gn_args(config: &BuildConfiguration, mut builder: GnArgsBuilder) -> Vec<(String, String)> {
     details(&config.target).gn_args(config, &mut builder);
     builder.into_gn_args()
@@ -80,6 +90,12 @@ pub fn bindgen_and_cc_args(target: &Target, sysroot: Option<&str>) -> BindgenAnd
     let mut builder = BindgenArgsBuilder::new(sysroot);
     details(target).bindgen_args(target, &mut builder);
     builder.into_bindgen_and_cc_args()
+}
+
+/// Lets the target platform choose the compiler of the bindings, or add flags that only the
+/// compiler needs and bindgen does not.
+pub fn configure_cc(target: &Target, cc_build: &mut cc::Build) {
+    details(target).configure_cc(cc_build);
 }
 
 pub fn link_libraries(features: &Features, target: &Target) -> Vec<String> {
@@ -126,8 +142,16 @@ pub trait PlatformDetails {
         None
     }
 
+    /// Prepares the build script for the platform, for example by linking a runtime or by setting
+    /// environment variables that later steps read. Runs once, before Skia is built or bound.
+    fn prepare_build(&self) {}
+
     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder);
     fn bindgen_args(&self, _target: &Target, _builder: &mut BindgenArgsBuilder) {}
+
+    /// Configures the `cc` build of the bindings beyond the arguments that it shares with bindgen.
+    fn configure_cc(&self, _cc_build: &mut cc::Build) {}
+
     fn link_libraries(&self, features: &Features) -> Vec<String>;
     fn filter_platform_features(
         &self,
@@ -152,8 +176,7 @@ fn details(target: &Target) -> &dyn PlatformDetails {
     let host = cargo::host();
     match target.as_strs() {
         ("wasm32", "unknown", "emscripten", _) => &emscripten::Emscripten,
-        // Experiment: Skia compiled by the emsdk, linked into a wasm32-unknown-unknown binary.
-        ("wasm32", "unknown", "unknown", _) => &emscripten::Emscripten,
+        ("wasm32", "unknown", "unknown", _) => &wasm32_unknown_unknown::Wasm32UnknownUnknown,
         (_, "linux", "android", _) | (_, "linux", "androideabi", _) => &android::Android,
         (_, "apple", "darwin", _) => &macos::MacOs,
         (_, "apple", "ios", _) => &ios::Ios,

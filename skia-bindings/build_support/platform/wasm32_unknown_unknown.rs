@@ -1,0 +1,302 @@
+//! Builds Skia for `wasm32-unknown-unknown` with the [WASI SDK](https://github.com/WebAssembly/wasi-sdk),
+//! a clang distribution with a C and C++ runtime for WebAssembly.
+//!
+//! Skia, the bindings, and bindgen use clang's target `wasm32-wasip1`, the target that the WASI
+//! SDK's headers and libraries are built for. The resulting objects link into the Rust module like
+//! any other `wasm32` objects. The functions that the SDK's libc imports from a WASI host are
+//! defined in `src/wasm_libc.rs` instead, so the module imports nothing that a browser lacks.
+
+use std::fs;
+use std::path::PathBuf;
+
+use super::prelude::*;
+
+/// The WASI SDK release that the build is tested with. Other releases get a warning, not an
+/// error, because a newer one usually works.
+const WASI_SDK_VERSION: &str = "33";
+
+/// Where the WASI SDK's Debian package installs it. Used when `WASI_SDK_PATH` is not set.
+const DEFAULT_WASI_SDK_PATH: &str = "/opt/wasi-sdk";
+
+/// The clang target of the WASI SDK's headers and libraries.
+const CLANG_TARGET: &str = "wasm32-wasip1";
+
+/// The directory of compiler-rt's libraries for `CLANG_TARGET`.
+const COMPILER_RT_TARGET: &str = "wasm32-unknown-wasip1";
+
+/// Flags for every C and C++ compilation: Skia, the bindings, and bindgen.
+///
+/// - Skia's raster pipeline and skcms chain their stages with `[[clang::musttail]]`, which needs
+///   WebAssembly's tail calls.
+/// - libpng and FreeType recover from errors with `setjmp` and `longjmp`, which the WASI SDK
+///   implements with WebAssembly's exception handling. Its `setjmp.h` requires
+///   `-wasm-enable-sjlj`.
+/// - clang emits the legacy exception handling instructions by default. Browsers reject a module
+///   that mixes them with the standard ones, which Rust emits for unwinding panics, so Skia uses
+///   the standard ones too.
+/// - Skia's POSIX file port maps files with `mmap`, which wasi-libc only declares when its
+///   emulation, which reads the file into memory, is requested. The browser has no files, so the
+///   emulation never runs.
+/// - ICU's decimal number code includes `signal.h` and can raise `SIGFPE`, which wasi-libc only
+///   declares when its signal emulation is requested.
+const COMMON_FLAGS: &[&str] = &[
+    "-mtail-call",
+    "-D_WASI_EMULATED_MMAN",
+    "-D_WASI_EMULATED_SIGNAL",
+    "-mllvm",
+    "-wasm-enable-sjlj",
+    "-mllvm",
+    "-wasm-use-legacy-eh=false",
+];
+
+/// Flags for ICU, which Skia compiles for text layout. ICU reads the time zone from `tzset`,
+/// `timezone`, and `tzname` unless one of these macros is defined. wasi-libc has none of the
+/// three, so ICU falls back to comparing local time with UTC.
+const ICU_FLAGS: &[&str] = &[
+    "-DU_HAVE_TZSET=0",
+    "-DU_HAVE_TIMEZONE=0",
+    "-DU_HAVE_TZNAME=0",
+];
+
+pub struct Wasm32UnknownUnknown;
+
+impl PlatformDetails for Wasm32UnknownUnknown {
+    fn freetype_build(&self) -> FreeTypeBuild {
+        FreeTypeBuild::Always
+    }
+
+    fn provides_tools(&self) -> bool {
+        // Only the WASI SDK's clang has the C++ runtime for the target.
+        true
+    }
+
+    fn prepare_build(&self) {
+        link_runtime();
+        use_sdk_libclang();
+    }
+
+    fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder) {
+        // Skia's WebGL interface calls Emscripten's GL functions, and the WASI SDK has no GL
+        // headers.
+        assert!(
+            !config.features[feature::GL],
+            "The feature `gl` is not supported on `wasm32-unknown-unknown`. Use the feature \
+             `wgpu`, which draws on WebGPU and on WebGL2, or build for \
+             `wasm32-unknown-emscripten`."
+        );
+
+        let sdk = WasiSdk::find();
+        sdk.warn_on_version_mismatch();
+
+        builder.target(CLANG_TARGET.to_string());
+        builder.cflags(COMMON_FLAGS.iter().map(|flag| flag.to_string()));
+        builder.cflags(ICU_FLAGS.iter().map(|flag| flag.to_string()));
+        builder.cflag(format!("--sysroot={}", sdk.sysroot().display()));
+        // Skia turns WebGL on for every WebAssembly build by default.
+        builder
+            .arg("skia_use_webgl", no())
+            .arg("target_cpu", quote("wasm"))
+            .arg("cc", quote(&sdk.bin("clang").display().to_string()))
+            .arg("cxx", quote(&sdk.bin("clang++").display().to_string()))
+            .arg("ar", quote(&sdk.bin("llvm-ar").display().to_string()));
+
+        // The custom embedded font manager is enabled by default on WASM, but depends on the
+        // undefined symbol `SK_EMBEDDED_FONTS`. Enable the custom empty font manager instead so
+        // typeface creation still works. See <https://github.com/rust-skia/rust-skia/issues/648>
+        //
+        // The custom directory font manager, which the system font manager of the bindings
+        // prefers, scans a directory for fonts. The module has no files, so it is turned off.
+        builder
+            .arg("skia_enable_fontmgr_custom_embedded", no())
+            .arg("skia_enable_fontmgr_custom_directory", no())
+            .arg("skia_enable_fontmgr_custom_empty", yes());
+    }
+
+    fn bindgen_args(&self, _target: &Target, builder: &mut BindgenArgsBuilder) {
+        let sdk = WasiSdk::find();
+        sdk.warn_on_bindgen_clang_mismatch();
+        // The SDK's libclang does not find its own builtin headers, such as `stddef.h`, when
+        // bindgen loads it from `LIBCLANG_PATH`. Its install directory comes out empty, so it
+        // looks for them relative to the working directory.
+        if bindgen::clang_version().full.contains("wasi-sdk") {
+            builder.bindgen_only_arg(format!(
+                "-resource-dir={}",
+                sdk.clang_resource_dir().display()
+            ));
+        }
+
+        builder.override_target(CLANG_TARGET);
+        builder.set_sysroot(sdk.sysroot().display().to_string());
+        builder.args(COMMON_FLAGS.iter().map(|flag| flag.to_string()));
+        // visibility=default, otherwise some types may be missing:
+        // <https://github.com/rust-lang/rust-bindgen/issues/751#issuecomment-555735577>
+        builder.bindgen_only_arg("-fvisibility=default");
+    }
+
+    /// Compiles the bindings with the WASI SDK's clang. `cc` knows no compiler for
+    /// `wasm32-unknown-unknown` that has a C++ standard library.
+    fn configure_cc(&self, cc_build: &mut cc::Build) {
+        let sdk = WasiSdk::find();
+        cc_build
+            .compiler(sdk.bin("clang++"))
+            .archiver(sdk.bin("llvm-ar"))
+            .flag("-fno-exceptions");
+    }
+
+    fn link_libraries(&self, _features: &Features) -> Vec<String> {
+        // The target has no system libraries. `link_runtime` links the WASI SDK's.
+        Vec::new()
+    }
+
+    fn filter_platform_features(
+        &self,
+        _use_system_libraries: bool,
+        mut features: Features,
+    ) -> Features {
+        features += feature::EMBED_FREETYPE;
+        features
+    }
+}
+
+/// Links the WASI SDK's libc, libc++, `setjmp`, the emulations of `mmap` and of signals, and
+/// compiler-rt, which Skia is compiled against, and enables `src/wasm_libc.rs`, which supplies what
+/// they import from a WASI host. An application that supplies all of it sets `SKIA_WASM_NO_LIBC`.
+fn link_runtime() {
+    if cargo::env_var("SKIA_WASM_NO_LIBC").is_some() {
+        return;
+    }
+    println!("cargo:rustc-cfg=skia_wasm_libc");
+    let sdk = WasiSdk::find();
+    let libs = sdk.sysroot().join("lib").join(CLANG_TARGET);
+    // `noeh` holds libc++ without exception support, which matches `-fno-exceptions`.
+    for dir in [libs.join("noeh"), libs, sdk.compiler_rt_dir()] {
+        println!("cargo:rustc-link-search=native={}", dir.display());
+    }
+    for lib in [
+        "c++",
+        "c++abi",
+        "c",
+        "setjmp",
+        "wasi-emulated-mman",
+        "wasi-emulated-signal",
+        "clang_rt.builtins",
+    ] {
+        cargo::add_link_lib(format!("static={lib}"));
+    }
+}
+
+/// Points bindgen at the WASI SDK's libclang, unless `LIBCLANG_PATH` is already set. bindgen then
+/// parses the SDK's headers with the clang that compiles them.
+///
+/// It must run before anything loads libclang, because clang-sys reads the variable when it loads
+/// the library.
+fn use_sdk_libclang() {
+    if cargo::env_var("LIBCLANG_PATH").is_some() {
+        return;
+    }
+    let lib = WasiSdk::find().root.join("lib");
+    // SAFETY: The build script has not started any other thread yet, so nothing reads the
+    // environment concurrently.
+    unsafe { std::env::set_var("LIBCLANG_PATH", lib) };
+}
+
+/// An installation of the WASI SDK.
+struct WasiSdk {
+    root: PathBuf,
+}
+
+impl WasiSdk {
+    /// Finds the SDK at `WASI_SDK_PATH`, or at `/opt/wasi-sdk`.
+    fn find() -> Self {
+        // `cargo::env_var` also makes cargo re-run the build script when the variable changes.
+        let root = cargo::env_var("WASI_SDK_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(DEFAULT_WASI_SDK_PATH));
+        let sdk = Self { root };
+        if !sdk.bin("clang++").exists() {
+            panic!(
+                "The WASI SDK is not at `{}`. Install release {WASI_SDK_VERSION} from \
+                 https://github.com/WebAssembly/wasi-sdk/releases and set `WASI_SDK_PATH` to it.",
+                sdk.root.display()
+            );
+        }
+        sdk
+    }
+
+    fn bin(&self, tool: &str) -> PathBuf {
+        let exe = if cfg!(windows) {
+            format!("{tool}.exe")
+        } else {
+            tool.to_string()
+        };
+        self.root.join("bin").join(exe)
+    }
+
+    fn sysroot(&self) -> PathBuf {
+        self.root.join("share").join("wasi-sysroot")
+    }
+
+    /// Clang's resource directory, with its builtin headers and compiler-rt. Its name is clang's
+    /// major version.
+    fn clang_resource_dir(&self) -> PathBuf {
+        let clang_lib = self.root.join("lib").join("clang");
+        fs::read_dir(&clang_lib)
+            .ok()
+            .and_then(|mut entries| entries.next())
+            .and_then(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .unwrap_or_else(|| panic!("No clang resource directory in `{}`.", clang_lib.display()))
+    }
+
+    /// The directory of compiler-rt's builtins.
+    fn compiler_rt_dir(&self) -> PathBuf {
+        self.clang_resource_dir()
+            .join("lib")
+            .join(COMPILER_RT_TARGET)
+    }
+
+    /// The lines of the SDK's `VERSION` file, which start with the release, for example `34.0`,
+    /// followed by `name: value` lines such as `llvm-version: 23.1.0`.
+    fn version_file(&self) -> Option<String> {
+        fs::read_to_string(self.root.join("VERSION")).ok()
+    }
+
+    fn warn_on_version_mismatch(&self) {
+        let Some(version_file) = self.version_file() else {
+            return;
+        };
+        let release = version_file.lines().next().unwrap_or_default().trim();
+        let major = release.split('.').next().unwrap_or_default();
+        if major != WASI_SDK_VERSION {
+            cargo::warning(format!(
+                "The WASI SDK at `{}` is release {release}, but the build is tested with release \
+                 {WASI_SDK_VERSION}.",
+                self.root.display()
+            ));
+        }
+    }
+
+    /// Warns if the libclang that bindgen uses is older than the SDK's clang, which may parse the
+    /// SDK's libc++ headers differently or not at all. The SDK ships a libclang in its `lib`
+    /// directory, which `LIBCLANG_PATH` can point to.
+    fn warn_on_bindgen_clang_mismatch(&self) {
+        let sdk_major = self.version_file().and_then(|version_file| {
+            version_file
+                .lines()
+                .find_map(|line| line.strip_prefix("llvm-version:"))
+                .and_then(|version| version.trim().split('.').next()?.parse::<u32>().ok())
+        });
+        let Some(sdk_major) = sdk_major else {
+            return;
+        };
+        if let Some((bindgen_major, _)) = bindgen::clang_version().parsed {
+            if bindgen_major < sdk_major {
+                cargo::warning(format!(
+                    "The libclang used by bindgen has version {bindgen_major}, the WASI SDK's \
+                     clang version {sdk_major}. Set `LIBCLANG_PATH` to `{}`, or leave it unset.",
+                    self.root.join("lib").display()
+                ));
+            }
+        }
+    }
+}
