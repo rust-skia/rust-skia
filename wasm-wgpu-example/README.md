@@ -58,7 +58,7 @@ The buttons in the page's menu bar select what draws the gallery: the browser's 
 WebGL2 backend, or Skia's raster backend on the CPU.
 A backend that the browser lacks is crossed out, and its tooltip says why.
 
-A click on a tile compares it between all three, and a click on another tile moves the comparison there. A click on the compared tile or outside the tiles, or Esc, ends the comparison.
+A click on a tile compares it between all three, and a click on another tile moves the comparison there. A click on the compared tile or outside the tiles, or Esc, ends the comparison. The mouse over one of the comparison's images zooms in 4× on the same spot in all of them.
 A box next to the tile shows how the tile's pixels differ between WebGPU and WebGL2, amplified
 eight times, with the share of pixels that differ, and the tile from each of them enlarged on
 either side.
