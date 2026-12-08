@@ -45,6 +45,7 @@ impl Selector {
         Ok(Self { chosen })
     }
 
+    /// The backend whose button is checked, which draws the visible view.
     pub fn chosen(&self) -> Backend {
         self.chosen.get()
     }
