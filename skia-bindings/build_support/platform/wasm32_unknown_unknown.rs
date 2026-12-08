@@ -67,13 +67,15 @@ const COMMON_FLAGS: &[&str] = &[
 
 /// Flags for ICU, which Skia compiles for text layout. ICU reads the time zone from `tzset`,
 /// `timezone`, and `tzname` unless one of these macros is defined. wasi-libc has none of the
-/// three, so ICU falls back to comparing local time with UTC.
+/// three, so ICU falls back to comparing local time with UTC. GN passes the flags to all of Skia,
+/// and only ICU reads these macros.
 const ICU_FLAGS: &[&str] = &[
     "-DU_HAVE_TZSET=0",
     "-DU_HAVE_TIMEZONE=0",
     "-DU_HAVE_TZNAME=0",
 ];
 
+/// The platform of `wasm32-unknown-unknown`, built with the WASI SDK.
 pub struct Wasm32UnknownUnknown;
 
 impl PlatformDetails for Wasm32UnknownUnknown {
