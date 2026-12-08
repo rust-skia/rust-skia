@@ -41,8 +41,8 @@ The feature `full` turns on every optional `skia-safe` feature that the target s
 layout, SVG, Skottie, WebP, and WOFF2 fonts. It adds gallery tiles for them, and CI builds the
 example with it.
 
-Start a web server, with `just wasm-example-serve` from the repository's root (requires Node), or
-with Python 3:
+Start a web server (requires Python 3), with `just wasm-example-serve` from the repository's root,
+or here:
 
 ```shell
 python3 -m http.server --directory web

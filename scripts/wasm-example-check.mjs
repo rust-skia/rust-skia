@@ -1,17 +1,15 @@
-// Serves the page of `wasm-wgpu-example`, or checks in headless Chrome that it draws.
+// Checks in headless Chrome that the page of `wasm-wgpu-example` draws.
 //
-//   node scripts/wasm-example.mjs serve [port]
-//   node scripts/wasm-example.mjs check [backend...]
+//   node scripts/wasm-example-check.mjs [backend...]
 //
-// Both serve `wasm-wgpu-example/web`, into which `just wasm-example` builds the module. `check`
-// loads the page once for each backend, `webgpu`, `webgl`, or `cpu` (all three by default), with
-// `?backend=<backend>&frames=<FRAMES>`. It fails when the page throws or logs an error, when the
+// Serves `wasm-wgpu-example/web`, into which `just wasm-example` builds the module, and loads the
+// page once for each backend, `webgpu`, `webgl`, or `cpu` (all three by default), with
+// `?backend=<backend>&frames=<FRAMES>`. Fails when the page throws or logs an error, when the
 // backend is unavailable, or when the last frame has fewer than `MIN_COLORS` colors, as a black or
-// empty frame has. It reports each error in one line.
+// empty frame has. Reports each error in one line.
 //
-// `check` starts Chrome from `CHROME`, or from where Chrome, Chromium, or Brave is usually
-// installed, and adds the flags in `CHROME_FLAGS`. It needs Node 22 or newer, which has
-// `WebSocket`.
+// Starts Chrome from `CHROME`, or from where Chrome, Chromium, or Brave is usually installed, and
+// adds the flags in `CHROME_FLAGS`. Needs Node 22 or newer, which has `WebSocket`.
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -34,8 +32,8 @@ const TYPES = {
   ".wasm": "application/wasm",
 };
 
-/// Serves the files in `WEB` on `port`, on 127.0.0.1 only. Port 0 picks a free port.
-function serve(port) {
+/// Serves the files in `WEB` on a free port of 127.0.0.1.
+function serve() {
   const server = createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
     // The browser asks for an icon, which the page doesn't have, and logs a 404 as an error.
@@ -53,7 +51,7 @@ function serve(port) {
     });
     response.end(readFileSync(file));
   });
-  return new Promise((done) => server.listen(port, "127.0.0.1", () => done(server)));
+  return new Promise((done) => server.listen(0, "127.0.0.1", () => done(server)));
 }
 
 /// The Chrome to start: `CHROME`, or the first one found where it is usually installed.
@@ -250,7 +248,7 @@ async function check(backends) {
   if (unknown.length > 0) {
     throw new Error(`unknown backends ${unknown.join(", ")}, use ${BACKENDS.join(", ")}`);
   }
-  const server = await serve(0);
+  const server = await serve();
   const origin = `http://127.0.0.1:${server.address().port}`;
   const profile = mkdtempSync(join(tmpdir(), "wasm-example-chrome-"));
   const { chrome, url } = await startChrome(profile);
@@ -277,13 +275,5 @@ async function check(backends) {
   return passed;
 }
 
-const [command, ...args] = process.argv.slice(2);
-if (command === "serve") {
-  const server = await serve(Number(args[0] ?? 8000));
-  console.log(`Serving ${WEB} at http://127.0.0.1:${server.address().port}/`);
-} else if (command === "check") {
-  process.exitCode = (await check(args.length > 0 ? args : BACKENDS)) ? 0 : 1;
-} else {
-  console.error("usage: wasm-example.mjs serve [port] | check [webgpu|webgl|cpu...]");
-  process.exitCode = 2;
-}
+const backends = process.argv.slice(2);
+process.exitCode = (await check(backends.length > 0 ? backends : BACKENDS)) ? 0 : 1;

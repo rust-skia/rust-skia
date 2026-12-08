@@ -215,11 +215,11 @@ wasm-example profile="release":
 
 # Serve the page of `wasm-wgpu-example` at http://127.0.0.1:<port>/.
 wasm-example-serve port="8000":
-    node scripts/wasm-example.mjs serve {{port}}
+    python3 -m http.server {{port}} --bind 127.0.0.1 --directory wasm-wgpu-example/web
 
 # Check in headless Chrome that `wasm-wgpu-example` draws on each of `backends` without errors.
 wasm-example-check +backends="webgpu webgl cpu":
-    node scripts/wasm-example.mjs check {{backends}}
+    node scripts/wasm-example-check.mjs {{backends}}
 
 # Regenerate the GitHub workflows from `mk-workflows`.
 workflows:
