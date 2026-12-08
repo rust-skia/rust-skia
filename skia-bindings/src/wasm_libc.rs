@@ -302,13 +302,16 @@ const CLOCKID_REALTIME: i32 = 0;
 
 thread_local! {
     /// The `performance` object of the global scope. A window and a worker both have one, so the
-    /// lookup does not go through `window`.
-    static PERFORMANCE: Option<web_sys::Performance> = {
+    /// lookup does not go through `window`. A scope without one aborts the module on the first
+    /// read of a monotonic clock, because a clock that stands still would break animations and
+    /// caches without an error.
+    static PERFORMANCE: web_sys::Performance = {
         use web_sys::wasm_bindgen::JsCast;
         let global = web_sys::js_sys::global();
         web_sys::js_sys::Reflect::get(&global, &"performance".into())
             .ok()
             .and_then(|performance| performance.dyn_into().ok())
+            .expect("the global scope has no `performance` object")
     };
 }
 
@@ -323,7 +326,7 @@ pub unsafe extern "C" fn __imported_wasi_snapshot_preview1_clock_time_get(
     let milliseconds = if id == CLOCKID_REALTIME {
         web_sys::js_sys::Date::now()
     } else {
-        PERFORMANCE.with(|performance| performance.as_ref().map_or(0.0, |p| p.now()))
+        PERFORMANCE.with(web_sys::Performance::now)
     };
     unsafe { time.write((milliseconds * 1_000_000.0) as u64) };
     SUCCESS
