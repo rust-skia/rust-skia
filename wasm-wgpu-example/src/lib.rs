@@ -15,6 +15,8 @@
 
 mod compare;
 mod gallery;
+#[cfg(feature = "full")]
+mod modules;
 
 use skia_safe::gpu::{self, graphite};
 use skia_safe::{AlphaType, Color, ColorType, ImageInfo, wgpu};

@@ -13,6 +13,16 @@ default = ["webgl"]
 # The WebGL2 fallback: `wgpu`'s GL backend, next to the browser's WebGPU that `skia-safe` enables.
 # It adds `wgpu`'s GL backend and the shader translator naga to the module.
 webgl = ["wgpu/webgl"]
+# Every optional `skia-safe` feature that `wasm32-unknown-unknown` supports, and gallery tiles for
+# them: text layout, SVG, Skottie, WebP, and WOFF2 fonts. They add ICU's data, the modules, libwebp,
+# and the WOFF2 decoder to the module. CI builds the example with this feature.
+full = [
+    "skia-safe/textlayout",
+    "skia-safe/svg",
+    "skia-safe/skottie",
+    "skia-safe/webp",
+    "skia-safe/freetype-woff2",
+]
 
 [dependencies]
 skia-safe = { path = "../skia-safe", features = ["wgpu"] }

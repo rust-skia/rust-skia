@@ -33,6 +33,10 @@ The WebGL2 fallback is the default feature `webgl`.
 It adds `wgpu`'s GL backend and the shader translator naga to the module.
 Build with `--no-default-features` for a module that draws only on WebGPU.
 
+The feature `full` turns on every optional `skia-safe` feature that the target supports: text
+layout, SVG, Skottie, WebP, and WOFF2 fonts. It adds gallery tiles for them, and CI builds the
+example with it.
+
 Start a web server (requires Python 3):
 
 ```shell

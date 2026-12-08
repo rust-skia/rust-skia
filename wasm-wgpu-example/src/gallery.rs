@@ -7,32 +7,35 @@
 //! the page shows that text when the pointer is over the tile. Shader and pipeline errors also show
 //! in the browser console.
 
+use skia_safe::canvas::{PointMode, SaveLayerRec};
+use skia_safe::gpu::graphite::Recorder;
+use skia_safe::image::RequiredProperties;
+use skia_safe::paint::{Cap, Join};
+use skia_safe::runtime_effect::ChildPtr;
+use skia_safe::utils::shadow_utils::{self, ShadowFlags};
+use skia_safe::vertices::VertexMode;
 use skia_safe::{
     BlendMode, BlurStyle, Canvas, ClipOp, Color, Color4f, ColorChannel, ColorSpace, CubicResampler,
     Data, FilterMode, Font, FontMgr, Image, ImageFilter, MaskFilter, Matrix, MipmapMode, Paint,
     PaintStyle, PathBuilder, PathEffect, PathFillType, Picture, PictureRecorder, Point, Point3,
     RRect, RSXform, Rect, RuntimeEffect, SamplingOptions, Shader, TileMode, Typeface, Vector,
-    Vertices,
-    canvas::PointMode,
-    canvas::SaveLayerRec,
-    color_filters,
-    gpu::graphite::Recorder,
-    gradient_shader,
-    image::RequiredProperties,
-    image_filters,
-    paint::Cap,
-    paint::Join,
-    runtime_effect::ChildPtr,
-    shaders,
-    utils::shadow_utils::{self, ShadowFlags},
-    vertices::VertexMode,
+    Vertices, color_filters, gradient_shader, image_filters, shaders,
 };
 
 /// The size of one tile, its label included.
 const TILE: (f32, f32) = (240.0, 180.0);
 /// The area of a tile that its drawing uses, after a margin of 10.
-const AREA: (f32, f32) = (220.0, 140.0);
+pub const AREA: (f32, f32) = (220.0, 140.0);
 const COLUMNS: usize = 5;
+
+const ROBOTO: &[u8] = include_bytes!("../../skia-bindings/skia/resources/fonts/Roboto-Regular.ttf");
+const PNG: &[u8] = include_bytes!("../../skia-bindings/skia/resources/images/color_wheel.png");
+const JPEG: &[u8] =
+    include_bytes!("../../skia-bindings/skia/resources/images/cropped_mandrill.jpg");
+#[cfg(feature = "full")]
+const WOFF2: &[u8] = include_bytes!("../../skia-bindings/skia/resources/fonts/SpiderSymbol.woff2");
+#[cfg(feature = "full")]
+const WEBP: &[u8] = include_bytes!("../../skia-bindings/skia/resources/images/color_wheel.webp");
 
 /// What the tiles draw with: a font for the labels and text, and images that are uploaded to the
 /// GPU with mipmaps, because Graphite draws no raster image without an image provider.
@@ -41,25 +44,24 @@ pub struct Resources {
     png: Option<Image>,
     jpeg: Option<Image>,
     picture: Option<Picture>,
+    /// What decoding the damaged images, writing a PDF, and decoding a WOFF2 font returned, one
+    /// line each.
+    codec_results: Vec<String>,
+    damaged_font: Option<Typeface>,
+    #[cfg(feature = "full")]
+    webp: Option<Image>,
+    #[cfg(feature = "full")]
+    pub modules: crate::modules::Resources,
 }
 
 impl Resources {
     pub fn load(recorder: &mut Recorder) -> Self {
-        let typeface = FontMgr::new().new_from_data(
-            Data::new_copy(include_bytes!(
-                "../../skia-bindings/skia/resources/fonts/Roboto-Regular.ttf"
-            )),
-            None,
-        );
+        let typeface = FontMgr::new().new_from_data(Data::new_copy(ROBOTO), None);
         if typeface.is_none() {
             web_sys::console::error_1(&"gallery: the font did not load, text is missing".into());
         }
-        let png = Image::from_encoded(Data::new_copy(include_bytes!(
-            "../../skia-bindings/skia/resources/images/color_wheel.png"
-        )));
-        let jpeg = Image::from_encoded(Data::new_copy(include_bytes!(
-            "../../skia-bindings/skia/resources/images/cropped_mandrill.jpg"
-        )));
+        let png = Image::from_encoded(Data::new_copy(PNG));
+        let jpeg = Image::from_encoded(Data::new_copy(JPEG));
         let mut upload = |image: Option<Image>| {
             let texture =
                 recorder.texture_from_image(&image?, RequiredProperties { mipmapped: true });
@@ -70,11 +72,19 @@ impl Resources {
         };
         let png = upload(png);
         let jpeg = upload(jpeg);
+        #[cfg(feature = "full")]
+        let webp = upload(Image::from_encoded(Data::new_copy(WEBP)));
         Self {
+            #[cfg(feature = "full")]
+            modules: crate::modules::Resources::load(typeface.as_ref()),
             typeface,
             png,
             jpeg,
             picture: record_picture(),
+            codec_results: codec_results(),
+            damaged_font: damaged_font(),
+            #[cfg(feature = "full")]
+            webp,
         }
     }
 
@@ -297,6 +307,42 @@ const TILES: &[Tile] = &[
             linear sRGB, and a gradient interpolated in OKLab. Wrong: visible banding in the \
             dithered bar, equal color squares, or a dull red-to-blue middle.",
         draw: color_spaces,
+    },
+    Tile {
+        name: "codecs, bad input",
+        checks: "Damaged copies of the PNG, the JPEG and, with the feature `full`, a WebP, \
+            decoded once when the page loads, and a font with damaged tables. It also writes a \
+            one-page PDF, and with `full` decodes a WOFF2 font. libpng, libjpeg-turbo \
+            and FreeType recover from bad input with `setjmp` and `longjmp`, which unwind with \
+            WebAssembly's exception handling. The tile shows what each decoder returned, the \
+            damaged font, and the WebP image at the top right. Wrong: no tiles at all, because \
+            the module aborted while loading.",
+        draw: codecs,
+    },
+    #[cfg(feature = "full")]
+    Tile {
+        name: "paragraph (textlayout)",
+        checks: "A justified paragraph with colored, wavy-underlined, highlighted and \
+            letter-spaced runs, cut off after three lines with an ellipsis, and a right-to-left \
+            line that reads \"2. desrever .1\". ICU breaks the lines and resolves the bidi \
+            override, HarfBuzz shapes the runs. Wrong: no text, unwrapped text, or the green line \
+            in its logical order.",
+        draw: crate::modules::paragraph,
+    },
+    #[cfg(feature = "full")]
+    Tile {
+        name: "SVG",
+        checks: "An SVG document: a rounded rect with a gradient, a dashed circle, a rotated \
+            translucent star, and text in the gallery's font. Wrong: a missing shape, or no text, \
+            which means the SVG module did not find the font.",
+        draw: crate::modules::svg,
+    },
+    #[cfg(feature = "full")]
+    Tile {
+        name: "Skottie",
+        checks: "A Lottie animation from Skia's resources, played by Skottie: repeated, rotating \
+            shapes. Wrong: an empty tile, or a still frame.",
+        draw: crate::modules::skottie,
     },
     Tile {
         name: "animated icon",
@@ -1413,6 +1459,113 @@ fn color_spaces(canvas: &Canvas, _: &Resources, _: f32) {
         None,
     ));
     canvas.draw_rect(Rect::from_xywh(150.0, 75.0, 70.0, 60.0), &p);
+}
+
+/// Decodes damaged copies of the embedded images and describes what each decode returned, one
+/// line each.
+fn codec_results() -> Vec<String> {
+    let images: &[(&str, &[u8])] = &[
+        ("PNG", PNG),
+        ("JPEG", JPEG),
+        #[cfg(feature = "full")]
+        ("WebP", WEBP),
+    ];
+    let mut lines = Vec::new();
+    for (name, bytes) in images {
+        // The middle of the file is compressed image data, which only decoding reaches.
+        let middle = bytes.len() / 2;
+        lines.push(format!(
+            "{name} data: {}",
+            decode(&damage(bytes, middle..middle + 64))
+        ));
+        lines.push(format!("{name} header: {}", decode(&damage(bytes, 8..40))));
+    }
+    lines.push(pdf());
+    #[cfg(feature = "full")]
+    {
+        let woff2 = FontMgr::new().new_from_data(Data::new_copy(WOFF2), None);
+        lines.push(format!(
+            "WOFF2 font: {}",
+            if woff2.is_some() {
+                "loaded"
+            } else {
+                "not loaded"
+            }
+        ));
+    }
+    lines
+}
+
+/// Writes a one-page PDF, which reads the wall clock for its creation date, and describes the
+/// result.
+fn pdf() -> String {
+    let mut out = Vec::new();
+    let document = skia_safe::pdf::new_document(&mut out, None);
+    let mut page = document.begin_page((100, 100), None);
+    page.canvas().draw_circle((50, 50), 40.0, &paint(BLUE));
+    page.end_page().close();
+    if out.starts_with(b"%PDF") {
+        format!("PDF: {} bytes", out.len())
+    } else {
+        "PDF: no header".into()
+    }
+}
+
+/// A copy of `bytes` with the bytes in `range` inverted.
+fn damage(bytes: &[u8], range: std::ops::Range<usize>) -> Vec<u8> {
+    let mut damaged = bytes.to_vec();
+    for byte in &mut damaged[range] {
+        *byte = !*byte;
+    }
+    damaged
+}
+
+/// Decodes all pixels of `encoded`, and returns the codec's result.
+fn decode(encoded: &[u8]) -> String {
+    let Some(mut codec) = skia_safe::Codec::from_data(Data::new_copy(encoded)) else {
+        return "no codec".into();
+    };
+    let info = codec.info();
+    let row_bytes = info.min_row_bytes();
+    let mut pixels = vec![0u8; info.compute_byte_size(row_bytes)];
+    format!(
+        "{:?}",
+        codec.get_pixels_with_options(&info, &mut pixels, row_bytes, None)
+    )
+}
+
+/// A copy of the gallery's font whose tables after the table directory are damaged.
+fn damaged_font() -> Option<Typeface> {
+    let mut damaged = ROBOTO.to_vec();
+    for byte in damaged.iter_mut().skip(400).step_by(3) {
+        *byte ^= 0xa5;
+    }
+    FontMgr::new().new_from_data(Data::new_copy(&damaged), None)
+}
+
+fn codecs(canvas: &Canvas, resources: &Resources, _: f32) {
+    let Some(font) = resources.font(11.0) else {
+        return;
+    };
+    let p = paint(Color::BLACK);
+    for (i, line) in resources.codec_results.iter().enumerate() {
+        canvas.draw_str(line, (0.0, 11.0 + i as f32 * 14.0), &font, &p);
+    }
+    let y = 11.0 + resources.codec_results.len() as f32 * 14.0 + 6.0;
+    match &resources.damaged_font {
+        Some(typeface) => {
+            canvas.draw_str("damaged font:", (0.0, y), &font, &p);
+            let damaged = Font::from_typeface(typeface.clone(), 18.0);
+            canvas.draw_str("Ag", (80.0, y), &damaged, &paint(RED));
+        }
+        None => {
+            canvas.draw_str("damaged font: not loaded", (0.0, y), &font, &p);
+        }
+    }
+    #[cfg(feature = "full")]
+    if let Some(webp) = &resources.webp {
+        canvas.draw_image_rect(webp, None, Rect::from_xywh(170.0, 0.0, 50.0, 50.0), &p);
+    }
 }
 
 fn icon(canvas: &Canvas, _: &Resources, seconds: f32) {
