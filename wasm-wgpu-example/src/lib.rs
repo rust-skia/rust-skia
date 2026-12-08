@@ -12,7 +12,10 @@
 //!   keeps its last frame as a PNG data URL in its `data-snapshot` attribute, which a script can
 //!   read to compare the backends' pixels. The canvas itself cannot be read back after the browser
 //!   has shown it.
+//!
+//! The Space key stops the animation and starts it again (see `clock`).
 
+mod clock;
 mod compare;
 mod gallery;
 #[cfg(feature = "full")]
@@ -80,11 +83,14 @@ pub async fn start() -> Result<(), JsValue> {
         _ => None,
     };
 
-    let performance = window.performance().ok_or("no performance clock")?;
+    let mut clock = clock::Clock::new(
+        &document,
+        window.performance().ok_or("no performance clock")?,
+    )?;
     let frames = query.frames.unwrap_or(u32::MAX);
     for frame in 0..frames {
         next_animation_frame(&window).await?;
-        let seconds = performance.now() / 1000.0;
+        let seconds = clock.tick();
         for view in &mut views {
             view.draw(seconds)?;
             if query.frames.is_some() && frame + 1 == frames {

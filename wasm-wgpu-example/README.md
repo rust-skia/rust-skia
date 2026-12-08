@@ -60,6 +60,9 @@ Below them it shows the tile as Skia draws it on the CPU, between how each backe
 A tile that differs from the CPU's on both backends points to Skia itself, one that differs on one
 backend to that backend.
 
+Space stops the animation and starts it again.
+The page keeps drawing the still frame, so a comparison stays open on it.
+
 The query string selects what runs:
 
 - `backend=both`, the default, draws on WebGPU and on WebGL2 side by side.
