@@ -1,25 +1,30 @@
 //! Draws with Graphite through `wgpu` in the browser, from a `wasm32-unknown-unknown` module that
 //! wasm-bindgen processes.
 //!
+//! The page shows one view, which the buttons in its menu bar let the browser's WebGPU, `wgpu`'s
+//! WebGL2 backend, or Skia's raster backend on the CPU draw (see `selector`). Each of them draws
+//! into a canvas of its own, and the page hides the others. They draw only the tile that the
+//! comparison shows (see `compare`).
+//!
 //! The page's query string selects what runs:
 //!
-//! - `backend=both`, the default, draws side by side on the browser's WebGPU and on `wgpu`'s WebGL2
-//!   backend, each in a canvas of its own. `backend=webgpu` and `backend=webgl` draw on one of
-//!   them, and `backend=auto` uses WebGPU where the browser has it and WebGL2 otherwise.
+//! - `backend=webgpu`, `backend=webgl`, or `backend=cpu` selects what draws the view at the start.
+//!   `backend=auto`, the default, selects WebGPU where the browser has it, and WebGL2 otherwise.
 //! - `scene=gallery`, the default, draws a tile for each group of Skia features (see `gallery`),
 //!   and `scene=icon` draws the animated rust-skia icon.
-//! - `frames=N` stops after N frames, which leaves a still image to inspect. Each canvas then
-//!   keeps its last frame as a PNG data URL in its `data-snapshot` attribute, which a script can
-//!   read to compare the backends' pixels. The canvas itself cannot be read back after the browser
-//!   has shown it.
+//! - `frames=N` stops after N frames, which leaves a still image to inspect. The view's canvas
+//!   then keeps its last frame as a PNG data URL in its `data-snapshot` attribute, which a script
+//!   can read. A GPU canvas itself cannot be read back after the browser has shown it.
 //!
 //! The Space key stops the animation and starts it again (see `clock`).
 
 mod clock;
 mod compare;
+mod cpu;
 mod gallery;
 #[cfg(feature = "full")]
 mod modules;
+mod selector;
 
 use skia_safe::gpu::{self, graphite};
 use skia_safe::{AlphaType, Color, ColorType, ImageInfo, wgpu};
@@ -33,18 +38,28 @@ const LOGO_BPM: usize = 60;
 /// chain ring, 360 / (12 · 60/60/180).
 const LOGO_FRAMES: usize = 5400;
 
-/// The `wgpu` backends that a view may draw on.
+/// What draws a view: one of the browser's GPU interfaces through `wgpu`, or Skia's raster backend
+/// on the CPU.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Backend {
     WebGpu,
     WebGl,
-    Auto,
+    Cpu,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Scene {
     Gallery,
     Icon,
+}
+
+/// What a renderer draws in a frame.
+#[derive(Clone, Copy)]
+enum Content {
+    /// The whole scene, for the visible view.
+    Scene,
+    /// One gallery tile in its place, for the comparison.
+    Tile(usize),
 }
 
 #[wasm_bindgen(start)]
@@ -56,49 +71,100 @@ pub async fn start() -> Result<(), JsValue> {
     let views_element = document
         .get_element_by_id("views")
         .ok_or("no element with the id `views`")?;
-
-    let mut views = Vec::new();
-    for &backend in &query.backends {
-        let caption = append_view_element(&document, &views_element)?;
-        // A backend that the browser lacks, or that fails, leaves a notice in its place, and the
-        // other views take the room.
-        let result = match unavailable(&document, backend).await {
-            Some(reason) => Err(JsValue::from_str(&reason)),
-            None => View::new(&document, &caption, backend, query.scene).await,
-        };
-        match result {
-            Ok(view) => views.push(view),
-            Err(error) => show_unavailable(&caption, backend, &describe(&error))?,
-        }
+    let (frame, caption) = append_view_element(&document, &views_element)?;
+    let size = match query.scene {
+        Scene::Gallery => gallery::size(),
+        Scene::Icon => (512, 512),
+    };
+    match query.scene {
+        Scene::Gallery => add_tile_hints(&document, &frame, size)?,
+        Scene::Icon => frame.set_class_name("frame icon"),
     }
 
-    // Two views of the gallery compare their tiles.
-    let mut comparison = match views.as_slice() {
-        [first, second] if query.scene == Scene::Gallery => Some(compare::Comparison::new(
-            &document,
-            &views_element,
-            [first.side(), second.side()],
-            gallery::Resources::load(None),
-        )?),
-        _ => None,
+    // Every renderer draws into a canvas of its own, and the selector shows one of them. A
+    // backend that the browser lacks, or that fails, is disabled in the selector.
+    let mut renderers = Vec::new();
+    let mut unavailable_backends = Vec::new();
+    for backend in [Backend::WebGpu, Backend::WebGl] {
+        let canvas = append_canvas(&document, &frame, size)?;
+        let result = match unavailable(&document, backend).await {
+            Some(reason) => Err(JsValue::from_str(&reason)),
+            None => View::new(canvas.clone(), backend, query.scene).await,
+        };
+        match result {
+            Ok(view) => renderers.push(Renderer::Gpu(view)),
+            Err(error) => {
+                canvas.remove();
+                let reason = format!("No {} view. {}", backend.name(), describe(&error));
+                web_sys::console::warn_1(&reason.as_str().into());
+                unavailable_backends.push((backend, reason));
+            }
+        }
+    }
+    let resources = (query.scene == Scene::Gallery).then(|| gallery::Resources::load(None));
+    let canvas = append_canvas(&document, &frame, size)?;
+    renderers.push(Renderer::Cpu(cpu::CpuView::new(canvas, resources)?));
+
+    let available = |backend| {
+        renderers
+            .iter()
+            .any(|renderer| renderer.backend() == backend)
+    };
+    let initial = match query.backend {
+        Some(backend) if available(backend) => backend,
+        requested => {
+            if let Some(backend) = requested {
+                web_sys::console::warn_1(&format!("No {} view.", backend.name()).into());
+            }
+            renderers[0].backend()
+        }
+    };
+    let selector = selector::Selector::new(&document, initial, &unavailable_backends)?;
+
+    // The comparison needs a GPU renderer next to the CPU.
+    let mut comparison = if query.scene == Scene::Gallery && renderers.len() > 1 {
+        let sides = renderers.iter().map(Renderer::side).collect();
+        Some(compare::Comparison::new(&document, &views_element, sides)?)
+    } else {
+        None
     };
 
     let mut clock = clock::Clock::new(
         &document,
         window.performance().ok_or("no performance clock")?,
     )?;
+    let mut shown = None;
     let frames = query.frames.unwrap_or(u32::MAX);
     for frame in 0..frames {
         next_animation_frame(&window).await?;
         let seconds = clock.tick();
-        for view in &mut views {
-            view.draw(seconds)?;
-            if query.frames.is_some() && frame + 1 == frames {
-                view.keep_snapshot()?;
+        let chosen = selector.chosen();
+        if shown != Some(chosen) {
+            for renderer in &renderers {
+                renderer.canvas().set_hidden(renderer.backend() != chosen);
+                if renderer.backend() == chosen {
+                    show(&caption, &renderer.description());
+                }
+            }
+            shown = Some(chosen);
+        }
+        // The other renderers draw only the compared tile.
+        let compared = comparison.as_ref().and_then(compare::Comparison::selected);
+        for renderer in &mut renderers {
+            let content = if renderer.backend() == chosen {
+                Some(Content::Scene)
+            } else {
+                compared.map(Content::Tile)
+            };
+            if let Some(content) = content {
+                renderer.draw(content, seconds)?;
+            }
+            if renderer.backend() == chosen && query.frames.is_some() && frame + 1 == frames {
+                keep_snapshot(renderer.canvas())?;
             }
         }
         if let Some(comparison) = &mut comparison {
-            comparison.update(seconds)?;
+            comparison.update()?;
         }
     }
     // A Graphite context that never yields aborts when it is dropped with GPU work in flight, so
@@ -107,11 +173,57 @@ pub async fn start() -> Result<(), JsValue> {
     Ok(())
 }
 
+/// What draws one canvas.
+enum Renderer {
+    Gpu(View),
+    Cpu(cpu::CpuView),
+}
+
+impl Renderer {
+    fn backend(&self) -> Backend {
+        match self {
+            Renderer::Gpu(view) => view.backend,
+            Renderer::Cpu(_) => Backend::Cpu,
+        }
+    }
+
+    fn canvas(&self) -> &web_sys::HtmlCanvasElement {
+        match self {
+            Renderer::Gpu(view) => &view.canvas,
+            Renderer::Cpu(view) => &view.canvas,
+        }
+    }
+
+    /// What the renderer draws with, for the caption.
+    fn description(&self) -> String {
+        match self {
+            Renderer::Gpu(view) => view.description.clone(),
+            Renderer::Cpu(_) => "Skia's raster backend on the CPU".to_owned(),
+        }
+    }
+
+    fn draw(&mut self, content: Content, seconds: f64) -> Result<(), JsValue> {
+        match self {
+            Renderer::Gpu(view) => view.draw(content, seconds),
+            Renderer::Cpu(view) => view.draw(content, seconds),
+        }
+    }
+
+    /// The renderer as a side of a comparison.
+    fn side(&self) -> compare::Side {
+        compare::Side {
+            canvas: self.canvas().clone(),
+            name: self.backend().name(),
+        }
+    }
+}
+
 /// A canvas that one Graphite context draws into through one `wgpu` device.
 struct View {
     canvas: web_sys::HtmlCanvasElement,
-    /// The backend's name for people, such as "WebGL2".
-    name: &'static str,
+    backend: Backend,
+    /// The backend, adapter, and surface that the view got, for the caption.
+    description: String,
     surface: wgpu::Surface<'static>,
     queue: wgpu::Queue,
     context: graphite::Context,
@@ -127,29 +239,13 @@ struct View {
 }
 
 impl View {
-    /// Creates the canvas before `caption`, sets up `backend` on it, and writes what it got into
-    /// `caption`.
+    /// Sets up the GPU `backend` on `canvas`, which must not have a context yet.
     async fn new(
-        document: &web_sys::Document,
-        caption: &web_sys::Element,
+        canvas: web_sys::HtmlCanvasElement,
         backend: Backend,
         scene: Scene,
     ) -> Result<Self, JsValue> {
-        let canvas: web_sys::HtmlCanvasElement = document.create_element("canvas")?.dyn_into()?;
-        let (width, height) = match scene {
-            Scene::Gallery => gallery::size(),
-            Scene::Icon => (512, 512),
-        };
-        canvas.set_width(width);
-        canvas.set_height(height);
-        let frame = document.create_element("div")?;
-        frame.set_class_name("frame");
-        frame.append_child(&canvas)?;
-        if scene == Scene::Gallery {
-            add_tile_hints(document, &frame, (width, height))?;
-        }
-        caption.before_with_node_1(&frame)?;
-
+        let (width, height) = (canvas.width(), canvas.height());
         let instance = create_instance(backend).await;
         let surface = instance
             .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
@@ -197,12 +293,9 @@ impl View {
             wgpu::TextureFormat::Bgra8Unorm => ColorType::BGRA8888,
             _ => ColorType::RGBA8888,
         };
-        show(
-            caption,
-            &format!(
-                "{:?} backend, adapter {:?}, surface format {:?}, usage {:?}",
-                info.backend, info.name, config.format, config.usage
-            ),
+        let description = format!(
+            "{:?} backend, adapter {:?}, surface format {:?}, usage {:?}",
+            info.backend, info.name, config.format, config.usage
         );
 
         let mut context = graphite::wgpu::context_factory::make_wgpu(&device, &queue, None)
@@ -228,14 +321,10 @@ impl View {
             );
             Some(surface.ok_or("no offscreen surface")?)
         };
-        let name = match info.backend {
-            wgpu::Backend::BrowserWebGpu => "WebGPU",
-            wgpu::Backend::Gl => "WebGL2",
-            _ => "wgpu",
-        };
         Ok(Self {
             canvas,
-            name,
+            backend,
+            description,
             surface,
             queue,
             context,
@@ -246,23 +335,8 @@ impl View {
         })
     }
 
-    /// The view as a side of a comparison.
-    fn side(&self) -> compare::Side {
-        compare::Side {
-            canvas: self.canvas.clone(),
-            name: self.name,
-        }
-    }
-
-    /// Stores the frame that `draw` just rendered in the canvas's `data-snapshot` attribute. The
-    /// browser keeps the frame readable only until the current task ends.
-    fn keep_snapshot(&self) -> Result<(), JsValue> {
-        let url = self.canvas.to_data_url()?;
-        self.canvas.set_attribute("data-snapshot", &url)
-    }
-
-    /// Draws the frame at `seconds` and presents it.
-    fn draw(&mut self, seconds: f64) -> Result<(), JsValue> {
+    /// Draws `content` at `seconds` and presents it.
+    fn draw(&mut self, content: Content, seconds: f64) -> Result<(), JsValue> {
         // A page can't wait for the GPU, so the context only learns here which work has finished.
         self.context.check_async_work_completion();
 
@@ -282,11 +356,21 @@ impl View {
 
         match &mut self.offscreen {
             Some(offscreen) => {
-                draw_scene(offscreen.canvas(), self.resources.as_ref(), seconds);
+                draw_content(
+                    offscreen.canvas(),
+                    self.resources.as_ref(),
+                    content,
+                    seconds,
+                )?;
                 let image = offscreen.image_snapshot();
                 skia_surface.canvas().draw_image(&image, (0, 0), None);
             }
-            None => draw_scene(skia_surface.canvas(), self.resources.as_ref(), seconds),
+            None => draw_content(
+                skia_surface.canvas(),
+                self.resources.as_ref(),
+                content,
+                seconds,
+            )?,
         }
 
         let mut recording = self.recorder.snap().ok_or("no recording")?;
@@ -299,29 +383,39 @@ impl View {
     }
 }
 
-/// Draws the gallery, or the icon if there are no gallery `resources`.
-fn draw_scene(canvas: &skia_safe::Canvas, resources: Option<&gallery::Resources>, seconds: f64) {
-    match resources {
-        Some(resources) => gallery::draw(canvas, resources, seconds as f32),
-        None => {
+/// Draws `content` of the gallery, or the icon if there are no gallery `resources`.
+fn draw_content(
+    canvas: &skia_safe::Canvas,
+    resources: Option<&gallery::Resources>,
+    content: Content,
+    seconds: f64,
+) -> Result<(), JsValue> {
+    match (content, resources) {
+        (Content::Scene, Some(resources)) => gallery::draw(canvas, resources, seconds as f32),
+        (Content::Scene, None) => {
             canvas.clear(Color::WHITE);
             let logo_frame = (seconds * LOGO_FPS as f64) as usize % LOGO_FRAMES;
             skia_icon::render_frame(logo_frame, LOGO_FPS, LOGO_BPM, canvas);
         }
+        (Content::Tile(tile), Some(resources)) => {
+            gallery::draw_tile(canvas, resources, tile, seconds as f32)
+        }
+        (Content::Tile(_), None) => return Err("the icon has no tiles".into()),
     }
+    Ok(())
 }
 
-/// The backends of `backend=both`, the default: WebGL2 only in a build with it.
-const BOTH: &[Backend] = if cfg!(feature = "webgl") {
-    &[Backend::WebGpu, Backend::WebGl]
-} else {
-    &[Backend::WebGpu]
-};
+/// Stores the frame that a renderer just drew into `canvas` in the canvas's `data-snapshot`
+/// attribute. The browser keeps a GPU canvas's frame readable only until the current task ends.
+fn keep_snapshot(canvas: &web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
+    let url = canvas.to_data_url()?;
+    canvas.set_attribute("data-snapshot", &url)
+}
 
 /// What the query string selects.
 struct Query {
-    /// The backend of each view, in page order.
-    backends: Vec<Backend>,
+    /// The backend of the visible view at the start, the first available one if `None`.
+    backend: Option<Backend>,
     scene: Scene,
     /// How many frames to draw, all if `None`.
     frames: Option<u32>,
@@ -329,15 +423,15 @@ struct Query {
 
 /// What the query string `search`, such as `?backend=webgl`, selects.
 fn parse_query(search: &str) -> Query {
-    let mut backends = BOTH.to_vec();
+    let mut backend = None;
     let mut scene = Scene::Gallery;
     let mut frames = None;
     for pair in search.trim_start_matches('?').split('&') {
         match pair {
-            "backend=both" => backends = BOTH.to_vec(),
-            "backend=webgpu" => backends = vec![Backend::WebGpu],
-            "backend=webgl" => backends = vec![Backend::WebGl],
-            "backend=auto" => backends = vec![Backend::Auto],
+            "backend=webgpu" => backend = Some(Backend::WebGpu),
+            "backend=webgl" => backend = Some(Backend::WebGl),
+            "backend=cpu" => backend = Some(Backend::Cpu),
+            "backend=auto" => backend = None,
             "scene=gallery" => scene = Scene::Gallery,
             "scene=icon" => scene = Scene::Icon,
             "" => {}
@@ -348,7 +442,7 @@ fn parse_query(search: &str) -> Query {
         }
     }
     Query {
-        backends,
+        backend,
         scene,
         frames,
     }
@@ -365,20 +459,28 @@ async fn create_instance(backend: Backend) -> wgpu::Instance {
             descriptor.backends = wgpu::Backends::GL;
             wgpu::Instance::new(descriptor)
         }
-        Backend::Auto => {
-            descriptor.backends = wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL;
-            wgpu::util::new_instance_with_webgpu_detection(descriptor).await
-        }
+        Backend::Cpu => unreachable!("the CPU draws without `wgpu`"),
     }
 }
 
 impl Backend {
+    const ALL: [Backend; 3] = [Backend::WebGpu, Backend::WebGl, Backend::Cpu];
+
     /// The backend's name for people.
     fn name(self) -> &'static str {
         match self {
             Backend::WebGpu => "WebGPU",
             Backend::WebGl => "WebGL2",
-            Backend::Auto => "WebGPU or WebGL2",
+            Backend::Cpu => "CPU",
+        }
+    }
+
+    /// The backend's name in the query string and in the selector's buttons.
+    fn value(self) -> &'static str {
+        match self {
+            Backend::WebGpu => "webgpu",
+            Backend::WebGl => "webgl",
+            Backend::Cpu => "cpu",
         }
     }
 }
@@ -394,7 +496,7 @@ async fn unavailable(document: &web_sys::Document, backend: Backend) -> Option<S
     let available = match backend {
         Backend::WebGpu => webgpu().await,
         Backend::WebGl => has_webgl2(),
-        Backend::Auto => (built_with_webgl && has_webgl2()) || webgpu().await,
+        Backend::Cpu => true,
     };
     (!available).then(|| format!("This browser has no {}.", backend.name()))
 }
@@ -410,35 +512,35 @@ fn has_webgl2(document: &web_sys::Document) -> bool {
         .is_some()
 }
 
-/// Turns the figure of `caption` into a notice that `backend` is unavailable for `reason`, and
-/// removes the canvas that the view may have created before it failed.
-fn show_unavailable(
-    caption: &web_sys::Element,
-    backend: Backend,
-    reason: &str,
-) -> Result<(), JsValue> {
-    if let Some(frame) = caption.previous_element_sibling() {
-        frame.remove();
-    }
-    if let Some(figure) = caption.parent_element() {
-        figure.set_class_name("unavailable");
-    }
-    show(caption, &format!("No {} view. {reason}", backend.name()));
-    Ok(())
-}
-
-/// Appends a view's figure to `parent` and returns its caption. The view puts its canvas before
-/// the caption.
+/// Appends the view's figure to `parent`, and returns the frame that holds the canvases and the
+/// tile hints, and the caption below it.
 fn append_view_element(
     document: &web_sys::Document,
     parent: &web_sys::Element,
-) -> Result<web_sys::Element, JsValue> {
+) -> Result<(web_sys::Element, web_sys::Element), JsValue> {
     let figure = document.create_element("figure")?;
+    let frame = document.create_element("div")?;
+    frame.set_class_name("frame");
     let caption = document.create_element("figcaption")?;
     caption.set_text_content(Some("starting…"));
+    figure.append_child(&frame)?;
     figure.append_child(&caption)?;
     parent.append_child(&figure)?;
-    Ok(caption)
+    Ok((frame, caption))
+}
+
+/// Appends a hidden canvas of `size` to `frame`, before the tile hints, which stay on top.
+fn append_canvas(
+    document: &web_sys::Document,
+    frame: &web_sys::Element,
+    size: (u32, u32),
+) -> Result<web_sys::HtmlCanvasElement, JsValue> {
+    let canvas: web_sys::HtmlCanvasElement = document.create_element("canvas")?.dyn_into()?;
+    canvas.set_width(size.0);
+    canvas.set_height(size.1);
+    canvas.set_hidden(true);
+    frame.prepend_with_node_1(&canvas)?;
+    Ok(canvas)
 }
 
 /// Lays a transparent element over each gallery tile in `frame`, whose title the browser shows

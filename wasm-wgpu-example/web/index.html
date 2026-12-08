@@ -8,10 +8,13 @@
       nav { padding: 6px 10px; font-size: 14px; }
       #views { position: relative; display: flex; gap: 12px; padding: 0 10px; align-items: flex-start; }
       figure { margin: 0; flex: 1 1 0; min-width: 0; }
-      figure.unavailable { flex: 0 0 220px; padding: 12px; border: 1px dashed #aaa; border-radius: 6px; }
-      figure.unavailable figcaption { color: #a33; }
       canvas { width: 100%; height: auto; display: block; }
+      canvas[hidden] { display: none; }
+      /* A backend that the browser lacks. The tooltip says why. */
+      nav label:has(input:disabled) { color: #999; text-decoration: line-through; }
       .frame { position: relative; }
+      /* The icon fits the window's height, below the menu bar and above the caption. */
+      .frame.icon { width: min(100%, calc(100vh - 80px)); }
       .hint { position: absolute; cursor: pointer; }
       .hint:hover { outline: 2px solid #3366cc; }
       #views.comparing .hint { background: rgba(255, 255, 255, 0.8); }
@@ -21,13 +24,15 @@
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); font-size: 12px; }
       #views.comparing .compare { display: grid; grid-template-columns: repeat(3, auto); }
       .compare-box { width: 240px; padding: 8px; }
-      /* Lines between the panels: left of the second and third column, above the second row. */
-      .compare-box:not(:nth-child(3n + 1)) { border-left: 1px solid #3366cc; }
-      .compare-box:nth-child(n + 4) { border-top: 1px solid #3366cc; }
+      /* Lines between the panels, which follow the heading: left of the second and third column,
+         above the second row. */
+      .compare-box:not(:nth-child(3n + 2)) { border-left: 1px solid #3366cc; }
+      .compare-box:nth-child(n + 5) { border-top: 1px solid #3366cc; }
       .compare-diff .compare-title { color: #dd3333; }
       /* The boxes show each tile pixel as 1 CSS pixel, as sharp squares on dense screens. */
       .compare-box canvas { width: 240px; height: 180px; display: block; margin-top: 6px;
         image-rendering: pixelated; }
+      .compare-heading { grid-column: 1 / -1; padding: 8px 8px 0; font-weight: bold; font-size: 14px; }
       .compare-title { font-weight: bold; }
       .compare-stats { margin-top: 6px; color: #555; }
       figcaption { padding: 4px 0; font-size: 13px; color: #555; }
@@ -35,15 +40,14 @@
   </head>
   <body>
     <nav>
-      Backend:
-      <a href="?backend=both">WebGPU and WebGL2</a> |
-      <a href="?backend=webgpu">WebGPU</a> |
-      <a href="?backend=webgl">WebGL2</a> |
-      <a href="?backend=auto">auto</a>
+      Draw with:
+      <label><input type="radio" name="backend" value="webgpu" /> WebGPU</label>
+      <label><input type="radio" name="backend" value="webgl" /> WebGL2</label>
+      <label><input type="radio" name="backend" value="cpu" /> CPU</label>
       &nbsp; Scene:
       <a href="?scene=gallery">gallery</a> |
       <a href="?scene=icon">icon</a>
-      &nbsp; Click a tile to compare the backends, and click again or press Esc to close the comparison.
+      &nbsp; Click a tile to compare it on all three, and click again or press Esc to close the comparison.
       Space stops and starts the animation.
     </nav>
     <div id="views"></div>

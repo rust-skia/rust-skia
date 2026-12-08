@@ -399,10 +399,13 @@ pub fn draw(canvas: &Canvas, resources: &Resources, seconds: f32) {
     }
 }
 
-/// Draws tile number `tile` alone, at the canvas's origin, as `draw` draws it in the gallery.
+/// Draws tile number `tile` alone, in its place in the gallery, as `draw` draws it there. The rest
+/// of the canvas keeps what it had.
 pub fn draw_tile(canvas: &Canvas, resources: &Resources, tile: usize, seconds: f32) {
-    canvas.clear(Color::WHITE);
     canvas.save();
+    canvas.translate(origin(tile));
+    canvas.clip_rect(Rect::from_wh(TILE.0, TILE.1), None, None);
+    canvas.clear(Color::WHITE);
     draw_framed(
         canvas,
         &TILES[tile],

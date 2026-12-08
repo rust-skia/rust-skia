@@ -1,7 +1,7 @@
 # WebAssembly Sample with Graphite on WebGPU and WebGL2
 
-Draws with Graphite in the browser through `wgpu`, on the browser's WebGPU and on `wgpu`'s WebGL2
-backend side by side, and compares the two.
+Draws with Graphite in the browser through `wgpu`, on the browser's WebGPU or on `wgpu`'s WebGL2
+backend, and compares both with Skia's raster backend on the CPU.
 The module is built for `wasm32-unknown-unknown` and processed by [wasm-bindgen](https://wasm-bindgen.github.io/wasm-bindgen/), so it needs no Emscripten runtime in the browser.
 This target is experimental.
 
@@ -52,30 +52,33 @@ gradients, blend modes, image filters, or text.
 `src/gallery.rs` documents what each tile checks and what a failure looks like, and the page shows
 that text when the pointer rests on a tile.
 
-A click on a tile compares it between the two backends, and the next click or Esc ends the
-comparison.
-The page shows how the tile's pixels differ, amplified eight times, with the share of pixels that
-differ, and the tile from each backend enlarged on either side.
-Below them it shows the tile as Skia draws it on the CPU, between how each backend differs from it.
-A tile that differs from the CPU's on both backends points to Skia itself, one that differs on one
-backend to that backend.
+The buttons in the page's menu bar select what draws the gallery: the browser's WebGPU, `wgpu`'s
+WebGL2 backend, or Skia's raster backend on the CPU.
+A backend that the browser lacks is crossed out, and its tooltip says why.
+
+A click on a tile compares it between all three, and the next click or Esc ends the comparison.
+A box next to the tile shows how the tile's pixels differ between WebGPU and WebGL2, amplified
+eight times, with the share of pixels that differ, and the tile from each of them enlarged on
+either side.
+Below them it shows the tile as Skia draws it on the CPU, between how each GPU backend differs from
+it.
+A tile that differs from the CPU's on both GPU backends points to Skia itself, one that differs on
+one of them to that backend.
+Without one of the GPU backends, the box compares the other one with the CPU.
+The renderers that don't draw the gallery draw only the compared tile, so they cost little.
 
 Space stops the animation and starts it again.
 The page keeps drawing the still frame, so a comparison stays open on it.
 
 The query string selects what runs:
 
-- `backend=both`, the default, draws on WebGPU and on WebGL2 side by side.
-  `backend=webgpu` and `backend=webgl` draw on one of them, and `backend=auto` uses WebGPU where
-  the browser has it and WebGL2 otherwise.
+- `backend=webgpu`, `backend=webgl`, or `backend=cpu` selects what draws the gallery at the start.
+  `backend=auto`, the default, selects WebGPU where the browser has it, and WebGL2 otherwise.
 - `scene=gallery`, the default, draws the gallery, and `scene=icon` the animated rust-skia icon.
 - `without=webgpu`, `without=webgl2`, or `without=webgpu,webgl2` hides these from the module, to
   show the page as a browser without them sees it.
-  A backend that the browser lacks leaves a notice in place of its view, and the comparison needs
-  both views.
 - `frames=N` stops after N frames.
-  Each canvas then keeps its last frame in its `data-snapshot` attribute, for scripts that compare
-  the backends.
+  The visible canvas then keeps its last frame in its `data-snapshot` attribute, for scripts.
 
 ## Status
 
