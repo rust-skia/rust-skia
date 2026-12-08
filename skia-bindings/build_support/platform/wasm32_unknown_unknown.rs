@@ -246,7 +246,7 @@ impl WasiSdk {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(DEFAULT_WASI_SDK_PATH));
         let clang = bin(&root, "clang");
-        if !bin(&root, "clang++").exists() {
+        if !clang.exists() {
             panic!(
                 "The WASI SDK is not at `{}`. Install release {WASI_SDK_VERSION} from \
                  https://github.com/WebAssembly/wasi-sdk/releases and set `WASI_SDK_PATH` to it.",
@@ -257,6 +257,14 @@ impl WasiSdk {
             .arg("-print-resource-dir")
             .output()
             .unwrap_or_else(|error| panic!("Cannot run `{}`: {error}", clang.display()));
+        if !output.status.success() {
+            panic!(
+                "`{} -print-resource-dir` failed with {}:\n{}",
+                clang.display(),
+                output.status,
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
         let clang_resource_dir = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
         let clang_major = clang_resource_dir
             .file_name()
