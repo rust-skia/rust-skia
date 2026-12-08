@@ -33,11 +33,12 @@ pub fn vertex_strides(buffers: &[Option<wgpu::VertexBufferLayout>]) -> VertexStr
         .collect()
 }
 
-/// Whether render passes on `device` need the emulation. Only `wgpu`'s GL backend may lack a base
-/// vertex. `wgpu::Device` does not report the downlevel flags, so the emulation runs on every GL
-/// device, also on one that supports a base vertex. It then only costs the extra bindings.
-pub fn is_needed(device: &wgpu::Device) -> bool {
-    device.adapter_info().backend == wgpu::Backend::Gl
+/// Whether render passes on a device of `backend` need the emulation. Only `wgpu`'s GL backend
+/// may lack a base vertex. `wgpu::Device` does not report the downlevel flags, so the emulation
+/// runs on every GL device, also on one that supports a base vertex. It then only costs the extra
+/// bindings.
+pub fn is_needed(backend: wgpu::Backend) -> bool {
+    backend == wgpu::Backend::Gl
 }
 
 /// A vertex buffer as Skia bound it to a slot.

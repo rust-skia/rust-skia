@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use skia_bindings as sb;
 
-use super::base_vertex::BaseVertexEmulation;
+use super::base_vertex::{self, BaseVertexEmulation};
 use super::binding::BindGroup;
 use super::buffer::Buffer;
 use super::device::Device;
@@ -105,7 +105,7 @@ pub unsafe extern "C" fn wgpuDeviceCreateCommandEncoder(
         .create_command_encoder(&wgpu::CommandEncoderDescriptor { label });
     CommandEncoder {
         encoder: Mutex::new(Some(encoder)),
-        emulates_base_vertex: device.emulates_base_vertex,
+        emulates_base_vertex: base_vertex::is_needed(device.backend),
     }
     .into_handle()
 }

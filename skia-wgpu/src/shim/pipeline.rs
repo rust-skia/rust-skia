@@ -81,7 +81,7 @@ pub unsafe extern "C" fn wgpuDeviceCreateShaderModule(
     // Skia does not open an error scope around the creation, so without these, `wgpu` would pass
     // a WGSL error to its default handler, which panics.
     let label = unsafe { convert::label(d.label) };
-    let code = match device.device.adapter_info().backend {
+    let code = match device.backend {
         wgpu::Backend::Gl => gles_polyfill::polyfill(code),
         _ => Cow::Borrowed(code),
     };

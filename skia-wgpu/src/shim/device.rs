@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use skia_bindings as sb;
 
-use super::base_vertex;
 use super::convert::{self, CallbackString};
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 use super::future::block_on;
@@ -21,8 +20,9 @@ use super::{compat, wgpu};
 pub struct Device {
     pub device: wgpu::Device,
     pub instance: Arc<Instance>,
-    /// Whether this device's render passes emulate the base vertex (see `base_vertex`).
-    pub emulates_base_vertex: bool,
+    /// The backend of the device's adapter, read once because `adapter_info` copies the adapter's
+    /// names on every call.
+    pub backend: wgpu::Backend,
 }
 
 handles! {
@@ -33,11 +33,11 @@ handles! {
 
 impl Device {
     pub fn new(device: wgpu::Device, instance: Arc<Instance>) -> Self {
-        let emulates_base_vertex = base_vertex::is_needed(&device);
+        let backend = device.adapter_info().backend;
         Self {
             device,
             instance,
-            emulates_base_vertex,
+            backend,
         }
     }
 
