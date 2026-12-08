@@ -18,18 +18,21 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use js_sys::Uint8ClampedArray;
+use skia_safe::{IRect, Rect};
+use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
-use wasm_bindgen::{Clamped, JsCast};
-use web_sys::{CanvasRenderingContext2d, Document, DomRect, Element, HtmlCanvasElement};
+use web_sys::{
+    CanvasRenderingContext2d, Document, DomRect, Element, Event, HtmlCanvasElement, KeyboardEvent,
+};
 
-use crate::gallery;
+use crate::{canvas2d, gallery, listen};
 
 /// How much the difference image amplifies a difference, so that one of a few levels shows.
 const GAIN: u32 = 8;
 /// The difference in any channel above which a pixel counts as differing.
 const THRESHOLD: u8 = 8;
 /// The space between the compared tile and the box, in CSS pixels.
-const GAP: f64 = 16.0;
+const GAP: f32 = 16.0;
 
 /// One renderer to compare: the canvas it draws the gallery into, and its name, which labels its
 /// tile.
@@ -103,7 +106,7 @@ impl Panel {
             shows,
             title,
             note,
-            context: context_2d(&canvas, false)?,
+            context: canvas2d::context(&canvas, false)?,
         })
     }
 }
@@ -159,7 +162,7 @@ impl Comparison {
             container,
             heading,
             panels,
-            scratch: context_2d(&scratch, true)?,
+            scratch: canvas2d::context(&scratch, true)?,
             selected,
             shown: None,
             diff_pixels: vec![0; pixel_bytes],
@@ -188,6 +191,7 @@ impl Comparison {
             return Ok(());
         };
         self.heading.set_text_content(Some(name));
+        let image_bounds = IRect::from_wh(bounds.width() as i32, bounds.height() as i32);
         let (x, y, w, h) = (
             bounds.left.into(),
             bounds.top.into(),
@@ -216,10 +220,12 @@ impl Comparison {
         }
         for panel in &self.panels {
             match panel.shows {
-                Shows::Tile(side) => put_pixels(&panel.context, &self.pixels[side], w, h)?,
+                Shows::Tile(side) => {
+                    canvas2d::put_pixels(&panel.context, &self.pixels[side], image_bounds)?
+                }
                 Shows::Difference(a, b) => {
                     let stats = difference(&self.pixels[a], &self.pixels[b], &mut self.diff_pixels);
-                    put_pixels(&panel.context, &self.diff_pixels, w, h)?;
+                    canvas2d::put_pixels(&panel.context, &self.diff_pixels, image_bounds)?;
                     panel.note.set_text_content(Some(&format!(
                         "{:.2} % of pixels differ by more than {THRESHOLD}, at most by {}. Red \
                          shows the difference ×{GAIN}.",
@@ -257,11 +263,13 @@ impl Comparison {
         };
         let origin = self.views.get_bounding_client_rect();
         // Rectangles relative to the views, as the absolutely placed box needs them.
-        let local = |rect: DomRect| Rect {
-            left: rect.left() - origin.left(),
-            top: rect.top() - origin.top(),
-            width: rect.width(),
-            height: rect.height(),
+        let local = |rect: DomRect| {
+            Rect::from_xywh(
+                (rect.left() - origin.left()) as f32,
+                (rect.top() - origin.top()) as f32,
+                rect.width() as f32,
+                rect.height() as f32,
+            )
         };
         let view = local(
             hint.parent_element()
@@ -271,50 +279,24 @@ impl Comparison {
         let tile = local(hint.get_bounding_client_rect());
         let size = local(self.container.get_bounding_client_rect());
         let left = if tile.center_x() < view.center_x() {
-            tile.right() + GAP
+            tile.right + GAP
         } else {
-            tile.left - GAP - size.width
+            tile.left - GAP - size.width()
         };
-        let left = fit(left, view.left, view.right() - size.width);
+        let left = fit(left, view.left, view.right - size.width());
         let top = fit(
-            tile.center_y() - size.height / 2.0,
+            tile.center_y() - size.height() / 2.0,
             view.top,
-            view.bottom() - size.height,
+            view.bottom - size.height(),
         );
         self.container
             .set_attribute("style", &format!("left: {left}px; top: {top}px"))
     }
 }
 
-/// A rectangle in CSS pixels, relative to the views.
-#[derive(Clone, Copy)]
-struct Rect {
-    left: f64,
-    top: f64,
-    width: f64,
-    height: f64,
-}
-
-impl Rect {
-    fn right(&self) -> f64 {
-        self.left + self.width
-    }
-
-    fn bottom(&self) -> f64 {
-        self.top + self.height
-    }
-
-    fn center_x(&self) -> f64 {
-        self.left + self.width / 2.0
-    }
-
-    fn center_y(&self) -> f64 {
-        self.top + self.height / 2.0
-    }
-}
-
-/// `value` limited to `min..=max`. If the range is empty, `max` wins.
-fn fit(value: f64, min: f64, max: f64) -> f64 {
+/// `value` limited to `min..=max`. If the range is empty, `max` wins. A box larger than the view
+/// gives an empty range, on which `f32::clamp` would panic.
+fn fit(value: f32, min: f32, max: f32) -> f32 {
     value.max(min).min(max)
 }
 
@@ -354,27 +336,12 @@ fn difference(a: &[u8], b: &[u8], out: &mut [u8]) -> Stats {
     stats
 }
 
-/// Puts the RGBA `pixels` of a `width` × `height` image into `context`.
-fn put_pixels(
-    context: &CanvasRenderingContext2d,
-    pixels: &[u8],
-    width: f64,
-    height: f64,
-) -> Result<(), JsValue> {
-    let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
-        Clamped(pixels),
-        width as u32,
-        height as u32,
-    )?;
-    context.put_image_data(&image, 0.0, 0.0)
-}
-
 /// Sets `selected` to the tile whose hint a click lands on, when no tile is selected. Otherwise a
 /// click anywhere, or Esc, sets it to `None`. The boxes let clicks through to the hints below them.
 fn follow_clicks(document: &Document, selected: &Rc<Cell<Option<usize>>>) -> Result<(), JsValue> {
-    let click = {
+    listen(document, "click", {
         let selected = selected.clone();
-        Closure::<dyn Fn(web_sys::Event)>::new(move |event: web_sys::Event| {
+        move |event: Event| {
             if selected.get().is_some() {
                 selected.set(None);
                 return;
@@ -385,34 +352,12 @@ fn follow_clicks(document: &Document, selected: &Rc<Cell<Option<usize>>>) -> Res
                 .and_then(|element| element.get_attribute("data-tile"))
                 .and_then(|tile| tile.parse().ok());
             selected.set(tile);
-        })
-    };
-    let key = {
-        let selected = selected.clone();
-        Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
-            if event.key() == "Escape" {
-                selected.set(None);
-            }
-        })
-    };
-    document.add_event_listener_with_callback("click", click.as_ref().unchecked_ref())?;
-    document.add_event_listener_with_callback("keydown", key.as_ref().unchecked_ref())?;
-    // The listeners live as long as the page.
-    click.forget();
-    key.forget();
-    Ok(())
-}
-
-/// The 2D context of `canvas`, which the browser keeps on the CPU if `read_often`.
-fn context_2d(
-    canvas: &HtmlCanvasElement,
-    read_often: bool,
-) -> Result<CanvasRenderingContext2d, JsValue> {
-    let options = js_sys::Object::new();
-    js_sys::Reflect::set(&options, &"willReadFrequently".into(), &read_often.into())?;
-    canvas
-        .get_context_with_context_options("2d", &options)?
-        .ok_or("no 2D context")?
-        .dyn_into()
-        .map_err(Into::into)
+        }
+    })?;
+    let selected = selected.clone();
+    listen(document, "keydown", move |event: KeyboardEvent| {
+        if event.key() == "Escape" {
+            selected.set(None);
+        }
+    })
 }

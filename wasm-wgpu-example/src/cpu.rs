@@ -3,10 +3,9 @@
 
 use skia_safe::{AlphaType, ColorType, IRect, ImageInfo, Surface, surfaces};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen::{Clamped, JsCast};
-use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
+use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
-use crate::{Content, gallery};
+use crate::{Content, canvas2d, gallery};
 
 /// A canvas that Skia's raster backend draws into.
 pub struct CpuView {
@@ -34,10 +33,7 @@ impl CpuView {
             None,
         );
         let surface = surfaces::raster(&info, None, None).ok_or("no CPU surface")?;
-        let context = canvas
-            .get_context("2d")?
-            .ok_or("no 2D context")?
-            .dyn_into()?;
+        let context = canvas2d::context(&canvas, false)?;
         Ok(Self {
             canvas,
             context,
@@ -74,12 +70,6 @@ impl CpuView {
         ) {
             return Err("the CPU's pixels could not be read".into());
         }
-        let image = ImageData::new_with_u8_clamped_array_and_sh(
-            Clamped(&self.pixels),
-            bounds.width() as u32,
-            bounds.height() as u32,
-        )?;
-        self.context
-            .put_image_data(&image, bounds.left.into(), bounds.top.into())
+        canvas2d::put_pixels(&self.context, &self.pixels, bounds)
     }
 }

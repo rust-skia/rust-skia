@@ -18,6 +18,7 @@
 //!
 //! The Space key stops the animation and starts it again (see `clock`).
 
+mod canvas2d;
 mod clock;
 mod compare;
 mod cpu;
@@ -30,6 +31,7 @@ mod view;
 
 use skia_safe::{Color, wgpu};
 use wasm_bindgen::JsCast;
+use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::prelude::*;
 
 /// The frame rate and tempo of the logo animation, as in the `gl-window` example of `skia-safe`.
@@ -327,6 +329,19 @@ fn show(element: &web_sys::Element, text: &str) {
 /// selector's tooltips.
 fn describe(error: &JsValue) -> String {
     error.as_string().unwrap_or_else(|| format!("{error:?}"))
+}
+
+/// Calls `handler` with each `event` that `target` dispatches.
+fn listen<E: FromWasmAbi + 'static>(
+    target: &web_sys::EventTarget,
+    event: &str,
+    handler: impl Fn(E) + 'static,
+) -> Result<(), JsValue> {
+    let closure = Closure::<dyn Fn(E)>::new(handler);
+    target.add_event_listener_with_callback(event, closure.as_ref().unchecked_ref())?;
+    // The listener lives as long as the page, so its closure is never freed.
+    closure.forget();
+    Ok(())
 }
 
 /// Resolves at the browser's next animation frame.

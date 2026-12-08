@@ -1,4 +1,4 @@
-//! The time that the scenes animate with. The Space key stops it and starts it again, so that a
+//! The time that the gallery animates with. The Space key stops it and starts it again, so that a
 //! still frame can be inspected or compared while the page keeps drawing it.
 
 use std::cell::Cell;
@@ -6,6 +6,8 @@ use std::rc::Rc;
 
 use wasm_bindgen::prelude::*;
 use web_sys::{Document, HtmlInputElement, KeyboardEvent, Performance};
+
+use crate::listen;
 
 /// The animation's time, in seconds. Created by [`Clock::new`], and read once per frame by
 /// [`Clock::tick`].
@@ -23,9 +25,9 @@ impl Clock {
     /// Starts the clock at the performance clock's time, and starts following the Space key.
     pub fn new(document: &Document, performance: Performance) -> Result<Self, JsValue> {
         let stopped = Rc::new(Cell::new(false));
-        let key = {
+        listen(document, "keydown", {
             let stopped = stopped.clone();
-            Closure::<dyn Fn(KeyboardEvent)>::new(move |event: KeyboardEvent| {
+            move |event: KeyboardEvent| {
                 // Space on a focused input, such as a selector button, belongs to that input.
                 let on_input = event
                     .target()
@@ -35,11 +37,8 @@ impl Clock {
                     event.prevent_default();
                     stopped.set(!stopped.get());
                 }
-            })
-        };
-        document.add_event_listener_with_callback("keydown", key.as_ref().unchecked_ref())?;
-        // The listener lives as long as the page.
-        key.forget();
+            }
+        })?;
         let now = performance.now() / 1000.0;
         Ok(Self {
             performance,

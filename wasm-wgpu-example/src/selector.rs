@@ -8,7 +8,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::{Document, Event, HtmlInputElement};
 
-use crate::Backend;
+use crate::{Backend, listen};
 
 /// The renderer that the user chose. Created by [`Selector::new`].
 pub struct Selector {
@@ -34,13 +34,8 @@ impl Selector {
                     label.set_attribute("title", reason)?;
                 }
             }
-            let change = {
-                let chosen = chosen.clone();
-                Closure::<dyn Fn(Event)>::new(move |_: Event| chosen.set(backend))
-            };
-            button.add_event_listener_with_callback("change", change.as_ref().unchecked_ref())?;
-            // The listener lives as long as the page.
-            change.forget();
+            let chosen = chosen.clone();
+            listen(&button, "change", move |_: Event| chosen.set(backend))?;
         }
         Ok(Self { chosen })
     }
