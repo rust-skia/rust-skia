@@ -8,3 +8,5 @@ target/
 
 /skia-bindings/bindings_docs.rs
 /scripts/__pycache__/
+
+/.claude/settings.json
