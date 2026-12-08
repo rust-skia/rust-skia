@@ -97,11 +97,12 @@ jobs:
     - name: Install wasm32-unknown-unknown Target
       run: rustup target add wasm32-unknown-unknown
 
-    # The image installs the WASI SDK at `/opt/wasi-sdk`, where the build finds it.
+    # The image installs the WASI SDK at `/opt/wasi-sdk`, where the build finds it. The feature
+    # `full` turns on every `skia-safe` feature that the target supports.
     - name: 'Build with Target wasm32-unknown-unknown'
       shell: bash
       run: |
-        cd wasm-wgpu-example && cargo build --target wasm32-unknown-unknown
+        cd wasm-wgpu-example && cargo build --target wasm32-unknown-unknown --features full
 
     # An import from any other module is a function that `skia-bindings/src/wasm_libc.rs` does
     # not supply for the WASI SDK's libc, which the browser can't resolve. The check uses the
