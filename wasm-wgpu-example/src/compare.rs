@@ -336,22 +336,18 @@ fn difference(a: &[u8], b: &[u8], out: &mut [u8]) -> Stats {
     stats
 }
 
-/// Sets `selected` to the tile whose hint a click lands on, when no tile is selected. Otherwise a
-/// click anywhere, or Esc, sets it to `None`. The boxes let clicks through to the hints below them.
+/// Sets `selected` to the tile whose hint a click lands on, which also moves an open comparison to
+/// another tile. A click on the selected tile or outside the tiles, or Esc, sets it to `None`. The boxes let clicks through to the hints below them.
 fn follow_clicks(document: &Document, selected: &Rc<Cell<Option<usize>>>) -> Result<(), JsValue> {
     listen(document, "click", {
         let selected = selected.clone();
         move |event: Event| {
-            if selected.get().is_some() {
-                selected.set(None);
-                return;
-            }
-            let tile = event
+            let tile: Option<usize> = event
                 .target()
                 .and_then(|target| target.dyn_into::<Element>().ok())
                 .and_then(|element| element.get_attribute("data-tile"))
                 .and_then(|tile| tile.parse().ok());
-            selected.set(tile);
+            selected.set(tile.filter(|&tile| Some(tile) != selected.get()));
         }
     })?;
     let selected = selected.clone();
