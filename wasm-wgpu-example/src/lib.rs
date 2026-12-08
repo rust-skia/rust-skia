@@ -1,17 +1,15 @@
 //! Draws with Graphite through `wgpu` in the browser, from a `wasm32-unknown-unknown` module that
 //! wasm-bindgen processes.
 //!
-//! The page shows one view, which the buttons in its menu bar let the browser's WebGPU, `wgpu`'s
-//! WebGL2 backend, or Skia's raster backend on the CPU draw (see `selector`). Each of them draws
-//! into a canvas of its own, and the page hides the others. They draw only the tile that the
-//! comparison shows (see `compare`).
+//! The page shows one view of the gallery, a tile for each group of Skia features (see `gallery`).
+//! The buttons in its menu bar let the browser's WebGPU, `wgpu`'s WebGL2 backend, or Skia's raster
+//! backend on the CPU draw the view (see `selector`). Each of them draws into a canvas of its own,
+//! and the page hides the others. They draw only the tile that the comparison shows (see `compare`).
 //!
 //! The page's query string selects what runs:
 //!
 //! - `backend=webgpu`, `backend=webgl`, or `backend=cpu` selects what draws the view at the start.
 //!   `backend=auto`, the default, selects WebGPU where the browser has it, and WebGL2 otherwise.
-//! - `scene=gallery`, the default, draws a tile for each group of Skia features (see `gallery`),
-//!   and `scene=icon` draws the animated rust-skia icon.
 //! - `frames=N` stops after N frames, which leaves a still image to inspect. The view's canvas
 //!   then keeps its last frame as a PNG data URL in its `data-snapshot` attribute, which a script
 //!   can read. A GPU canvas itself cannot be read back after the browser has shown it.
@@ -29,17 +27,10 @@ mod query;
 mod selector;
 mod view;
 
-use skia_safe::{Color, wgpu};
+use skia_safe::wgpu;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::prelude::*;
-
-/// The frame rate and tempo of the logo animation, as in the `gl-window` example of `skia-safe`.
-const LOGO_FPS: usize = 180;
-const LOGO_BPM: usize = 60;
-/// The number of frames after which the animation repeats seamlessly: one revolution of the
-/// chain ring, 360 / (12 · 60/60/180).
-const LOGO_FRAMES: usize = 5400;
 
 /// What draws a view: one of the browser's GPU interfaces through `wgpu`, or Skia's raster backend
 /// on the CPU.
@@ -50,18 +41,11 @@ enum Backend {
     Cpu,
 }
 
-/// What the page draws, which the query parameter `scene` selects.
-#[derive(Clone, Copy, PartialEq)]
-enum Scene {
-    Gallery,
-    Icon,
-}
-
 /// What a renderer draws in a frame.
 #[derive(Clone, Copy)]
 enum Content {
-    /// The whole scene, for the visible view.
-    Scene,
+    /// The whole gallery, for the visible view.
+    Gallery,
     /// One gallery tile in its place, for the comparison.
     Tile(usize),
 }
@@ -76,14 +60,8 @@ pub async fn start() -> Result<(), JsValue> {
         .get_element_by_id("views")
         .ok_or("no element with the id `views`")?;
     let (frame, caption) = append_view_element(&document, &views_element)?;
-    let size = match query.scene {
-        Scene::Gallery => gallery::size(),
-        Scene::Icon => (512, 512),
-    };
-    match query.scene {
-        Scene::Gallery => add_tile_hints(&document, &frame, size)?,
-        Scene::Icon => frame.set_class_name("frame icon"),
-    }
+    let size = gallery::size();
+    add_tile_hints(&document, &frame, size)?;
 
     // Every renderer draws into a canvas of its own, and the selector shows one of them. A
     // backend that the browser lacks, or that fails, is disabled in the selector.
@@ -96,7 +74,7 @@ pub async fn start() -> Result<(), JsValue> {
         let canvas = append_canvas(&document, &frame, size)?;
         let result = match unavailable(&document, backend).await {
             Some(reason) => Err(JsValue::from_str(&reason)),
-            None => view::View::new(canvas.clone(), backend, wgpu_backends, query.scene).await,
+            None => view::View::new(canvas.clone(), backend, wgpu_backends).await,
         };
         match result {
             Ok(view) => renderers.push(view::Renderer::Gpu(view)),
@@ -108,7 +86,7 @@ pub async fn start() -> Result<(), JsValue> {
             }
         }
     }
-    let resources = (query.scene == Scene::Gallery).then(|| gallery::Resources::load(None));
+    let resources = gallery::Resources::load(None);
     let canvas = append_canvas(&document, &frame, size)?;
     renderers.push(view::Renderer::Cpu(cpu::CpuView::new(canvas, resources)?));
 
@@ -129,7 +107,7 @@ pub async fn start() -> Result<(), JsValue> {
     let selector = selector::Selector::new(&document, initial, &unavailable_backends)?;
 
     // The comparison needs a GPU renderer next to the CPU.
-    let mut comparison = if query.scene == Scene::Gallery && renderers.len() > 1 {
+    let mut comparison = if renderers.len() > 1 {
         let sides = renderers.iter().map(view::Renderer::side).collect();
         Some(compare::Comparison::new(&document, &views_element, sides)?)
     } else {
@@ -159,7 +137,7 @@ pub async fn start() -> Result<(), JsValue> {
         let compared = comparison.as_ref().and_then(compare::Comparison::selected);
         for renderer in &mut renderers {
             let content = if renderer.backend() == chosen {
-                Some(Content::Scene)
+                Some(Content::Gallery)
             } else {
                 compared.map(Content::Tile)
             };
@@ -180,26 +158,17 @@ pub async fn start() -> Result<(), JsValue> {
     Ok(())
 }
 
-/// Draws `content` of the gallery, or the icon if there are no gallery `resources`.
+/// Draws `content` of the gallery at `seconds`.
 fn draw_content(
     canvas: &skia_safe::Canvas,
-    resources: Option<&gallery::Resources>,
+    resources: &gallery::Resources,
     content: Content,
     seconds: f64,
-) -> Result<(), JsValue> {
-    match (content, resources) {
-        (Content::Scene, Some(resources)) => gallery::draw(canvas, resources, seconds as f32),
-        (Content::Scene, None) => {
-            canvas.clear(Color::WHITE);
-            let logo_frame = (seconds * LOGO_FPS as f64) as usize % LOGO_FRAMES;
-            skia_icon::render_frame(logo_frame, LOGO_FPS, LOGO_BPM, canvas);
-        }
-        (Content::Tile(tile), Some(resources)) => {
-            gallery::draw_tile(canvas, resources, tile, seconds as f32)
-        }
-        (Content::Tile(_), None) => return Err("the icon has no tiles".into()),
+) {
+    match content {
+        Content::Gallery => gallery::draw(canvas, resources, seconds as f32),
+        Content::Tile(tile) => gallery::draw_tile(canvas, resources, tile, seconds as f32),
     }
-    Ok(())
 }
 
 /// Stores the frame that a renderer just drew into `canvas` in the canvas's `data-snapshot`

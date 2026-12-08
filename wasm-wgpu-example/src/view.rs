@@ -6,7 +6,7 @@ use skia_safe::gpu::{self, graphite};
 use skia_safe::{AlphaType, ColorType, ImageInfo, wgpu};
 use wasm_bindgen::prelude::*;
 
-use crate::{Backend, Content, Scene, compare, cpu, draw_content, gallery};
+use crate::{Backend, Content, compare, cpu, draw_content, gallery};
 
 /// What draws one canvas.
 pub enum Renderer {
@@ -63,8 +63,8 @@ pub struct View {
     queue: wgpu::Queue,
     context: graphite::Context,
     color_type: ColorType,
-    /// The gallery's images and fonts, uploaded through `recorder`. `None` draws the icon.
-    resources: Option<gallery::Resources>,
+    /// The gallery's images and fonts, uploaded through `recorder`.
+    resources: gallery::Resources,
     /// Where Skia draws when it cannot read or copy the canvas texture, as on WebGL2, whose
     /// canvas is only a render attachment. Skia reads its target for blend modes that need the
     /// destination color, and copies it for backdrop filters. The frame is then drawn onto the
@@ -80,7 +80,6 @@ impl View {
         canvas: web_sys::HtmlCanvasElement,
         backend: Backend,
         wgpu_backends: wgpu::Backends,
-        scene: Scene,
     ) -> Result<Self, JsValue> {
         let (width, height) = (canvas.width(), canvas.height());
         let instance = create_instance(wgpu_backends);
@@ -138,8 +137,7 @@ impl View {
         let mut context = graphite::wgpu::context_factory::make_wgpu(&device, &queue, None)
             .ok_or("no Graphite context for the wgpu device")?;
         let mut recorder = context.make_recorder(None).ok_or("no recorder")?;
-        let resources =
-            (scene == Scene::Gallery).then(|| gallery::Resources::load(Some(&mut recorder)));
+        let resources = gallery::Resources::load(Some(&mut recorder));
         let offscreen = if config.usage.contains(copyable) {
             None
         } else {
@@ -193,21 +191,11 @@ impl View {
 
         match &mut self.offscreen {
             Some(offscreen) => {
-                draw_content(
-                    offscreen.canvas(),
-                    self.resources.as_ref(),
-                    content,
-                    seconds,
-                )?;
+                draw_content(offscreen.canvas(), &self.resources, content, seconds);
                 let image = offscreen.image_snapshot();
                 skia_surface.canvas().draw_image(&image, (0, 0), None);
             }
-            None => draw_content(
-                skia_surface.canvas(),
-                self.resources.as_ref(),
-                content,
-                seconds,
-            )?,
+            None => draw_content(skia_surface.canvas(), &self.resources, content, seconds),
         }
 
         let mut recording = self.recorder.snap().ok_or("no recording")?;

@@ -74,7 +74,6 @@ The query string selects what runs:
 
 - `backend=webgpu`, `backend=webgl`, or `backend=cpu` selects what draws the gallery at the start.
   `backend=auto`, the default, selects WebGPU where the browser has it, and WebGL2 otherwise.
-- `scene=gallery`, the default, draws the gallery, and `scene=icon` the animated rust-skia icon.
 - `without=webgpu`, `without=webgl2`, or `without=webgpu,webgl2` hides these from the module, to
   show the page as a browser without them sees it.
 - `frames=N` stops after N frames.

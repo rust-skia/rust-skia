@@ -13,8 +13,6 @@
       /* A backend that the browser lacks. The tooltip says why. */
       nav label:has(input:disabled) { color: #999; text-decoration: line-through; }
       .frame { position: relative; }
-      /* The icon fits the window's height, below the menu bar and above the caption. */
-      .frame.icon { width: min(100%, calc(100vh - 80px)); }
       .hint { position: absolute; cursor: pointer; }
       .hint:hover { outline: 2px solid #3366cc; }
       #views.comparing .hint { background: rgba(255, 255, 255, 0.8); }
@@ -44,9 +42,6 @@
       <label><input type="radio" name="backend" value="webgpu" /> WebGPU</label>
       <label><input type="radio" name="backend" value="webgl" /> WebGL2</label>
       <label><input type="radio" name="backend" value="cpu" /> CPU</label>
-      &nbsp; Scene:
-      <a href="?scene=gallery">gallery</a> |
-      <a href="?scene=icon">icon</a>
       &nbsp; Click a tile to compare it on all three, and click again or press Esc to close the comparison.
       Space stops and starts the animation.
     </nav>

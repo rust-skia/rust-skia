@@ -11,21 +11,18 @@ use crate::{Content, canvas2d, gallery};
 pub struct CpuView {
     pub canvas: HtmlCanvasElement,
     context: CanvasRenderingContext2d,
-    /// The surface in memory of the canvas's size, in RGBA as the browser's image data. The scenes
-    /// are opaque, so premultiplying changes nothing.
+    /// The surface in memory of the canvas's size, in RGBA as the browser's image data. The gallery
+    /// is opaque, so premultiplying changes nothing.
     surface: Surface,
-    /// The gallery's images and fonts. `None` draws the icon.
-    resources: Option<gallery::Resources>,
+    /// The gallery's images and fonts.
+    resources: gallery::Resources,
     /// The pixels copied from `surface` into the canvas, reused between frames.
     pixels: Vec<u8>,
 }
 
 impl CpuView {
     /// Draws into `canvas`, which must not have a context yet.
-    pub fn new(
-        canvas: HtmlCanvasElement,
-        resources: Option<gallery::Resources>,
-    ) -> Result<Self, JsValue> {
+    pub fn new(canvas: HtmlCanvasElement, resources: gallery::Resources) -> Result<Self, JsValue> {
         let info = ImageInfo::new(
             (canvas.width() as i32, canvas.height() as i32),
             ColorType::RGBA8888,
@@ -45,15 +42,10 @@ impl CpuView {
 
     /// Draws `content` at `seconds`, and copies the pixels it drew into the canvas.
     pub fn draw(&mut self, content: Content, seconds: f64) -> Result<(), JsValue> {
-        crate::draw_content(
-            self.surface.canvas(),
-            self.resources.as_ref(),
-            content,
-            seconds,
-        )?;
+        crate::draw_content(self.surface.canvas(), &self.resources, content, seconds);
         // Only what `content` drew is copied.
         let bounds = match content {
-            Content::Scene => IRect::from_wh(self.surface.width(), self.surface.height()),
+            Content::Gallery => IRect::from_wh(self.surface.width(), self.surface.height()),
             Content::Tile(tile) => {
                 let (bounds, ..) = gallery::tiles().nth(tile).ok_or("no such tile")?;
                 bounds.round()
