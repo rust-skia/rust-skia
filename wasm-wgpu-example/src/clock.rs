@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use wasm_bindgen::prelude::*;
-use web_sys::{Document, KeyboardEvent, Performance};
+use web_sys::{Document, HtmlInputElement, KeyboardEvent, Performance};
 
 /// The animation's time, in seconds. Created by [`Clock::new`], and read once per frame by
 /// [`Clock::tick`].
@@ -26,7 +26,11 @@ impl Clock {
         let key = {
             let stopped = stopped.clone();
             Closure::<dyn Fn(KeyboardEvent)>::new(move |event: KeyboardEvent| {
-                if event.key() == " " {
+                // Space on a focused input, such as a selector button, belongs to that input.
+                let on_input = event
+                    .target()
+                    .is_some_and(|target| target.is_instance_of::<HtmlInputElement>());
+                if event.key() == " " && !on_input {
                     // Space would otherwise scroll the page.
                     event.prevent_default();
                     stopped.set(!stopped.get());
