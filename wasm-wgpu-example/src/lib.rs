@@ -14,6 +14,9 @@
 //!   then keeps its last frame as a PNG data URL in its `data-snapshot` attribute, which a script
 //!   can read. A GPU canvas itself cannot be read back after the browser has shown it.
 //!
+//! The body's `data-error` attribute holds the page's first error in one line, such as a panic's
+//! message, so that a script can read it.
+//!
 //! The Space key stops the animation and starts it again (see `clock`).
 
 mod canvas2d;
@@ -26,6 +29,8 @@ mod modules;
 mod query;
 mod selector;
 mod view;
+
+use std::panic;
 
 use skia_safe::wgpu;
 use wasm_bindgen::JsCast;
@@ -52,7 +57,7 @@ enum Content {
 
 #[wasm_bindgen(start)]
 pub async fn start() -> Result<(), JsValue> {
-    console_error_panic_hook::set_once();
+    panic::set_hook(Box::new(panic_hook));
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;
     let query = query::parse(&window.location().search()?);
@@ -156,6 +161,21 @@ pub async fn start() -> Result<(), JsValue> {
     // the views stay alive after the last frame.
     std::future::pending::<()>().await;
     Ok(())
+}
+
+/// Keeps the panic's message in one line as the page's first error, in the `data-error` attribute
+/// of the body (see `index.html`), and logs it to the console with its stack.
+fn panic_hook(info: &panic::PanicHookInfo) {
+    if let Some(body) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.body())
+        && !body.has_attribute("data-error")
+    {
+        let message = info.to_string().replace('\n', " ");
+        // A panic hook has nowhere to report its own failure.
+        _ = body.set_attribute("data-error", &message);
+    }
+    console_error_panic_hook::hook(info);
 }
 
 /// Draws `content` of the gallery at `seconds`.
