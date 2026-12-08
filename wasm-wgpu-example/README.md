@@ -7,13 +7,12 @@ This target is experimental.
 
 ## Build and Run the Example
 
-Skia itself is still compiled by the Emscripten SDK, so install it, and point `EMSDK` at it.
-Use emsdk 6, which the CI uses too (6.0.9, and 6.0.13 works).
-emsdk 5 names compiler-rt's library differently, so the link fails.
-emsdk 7 makes the released bindgen panic on libc++'s headers ([rust-bindgen#3397](https://github.com/rust-lang/rust-bindgen/issues/3397)).
+Skia is compiled by the [WASI SDK](https://github.com/WebAssembly/wasi-sdk), a clang with a C and C++ runtime for WebAssembly.
+Download release 33 from its [releases page](https://github.com/WebAssembly/wasi-sdk/releases), unpack it, and set `WASI_SDK_PATH` to its directory.
+Without the variable, the build looks for the SDK in `/opt/wasi-sdk`.
+Release 34 makes the released bindgen panic on libc++'s headers ([rust-bindgen#3397](https://github.com/rust-lang/rust-bindgen/issues/3397)).
 The fix is merged into bindgen but not released yet.
-Bindgen needs a libclang that parses the SDK's libc++ headers, version 20 or later.
-Set `LIBCLANG_PATH` if your default one is older.
+Bindgen uses the SDK's libclang, unless `LIBCLANG_PATH` is set.
 
 Install the target and the wasm-bindgen CLI, in the version of the `wasm-bindgen` crate in `Cargo.lock`:
 
@@ -25,6 +24,7 @@ cargo install wasm-bindgen-cli
 Then build the example:
 
 ```shell
+export WASI_SDK_PATH=<path-to-wasi-sdk>
 cargo build --target wasm32-unknown-unknown
 wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/debug/wasm_wgpu_example.wasm
 ```
@@ -79,9 +79,6 @@ The query string selects what runs:
   others, so the example adds them.
   A WebGL2 canvas has only `RENDER_ATTACHMENT`, so on WebGL2 the example draws into an offscreen
   surface and then draws that onto the canvas.
-- `setjmp` returns once and `longjmp` panics, because the module has no way to unwind C frames.
-  libpng and FreeType recover from errors in their input with `longjmp`, so a corrupt PNG or font
-  aborts the module instead of failing to load.
 - The comparison reads the canvases right after each frame, because the browser keeps their pixels
   readable only until it shows them.
   After the last frame of `frames=N`, the comparison no longer changes.
@@ -92,6 +89,9 @@ The query string selects what runs:
   `Context::submit_and_wait` isn't available, and the example calls `Context::check_async_work_completion` every frame.
   Before you drop a context, wait until `Context::has_unfinished_gpu_work` returns `false`.
   A context dropped with work in flight aborts the module, so the example keeps its contexts alive after the last frame.
-- `skia-bindings` links Emscripten's libc and libc++, and supplies the allocator and an empty file system for them.
+- `skia-bindings` links the WASI SDK's libc and libc++, and supplies the allocator, the clock, and an empty file system for them.
   Set `SKIA_WASM_NO_LIBC` when you build to supply these yourself.
+- The module uses WebAssembly's tail calls and exception handling.
+  Skia chains the stages of its raster pipeline with tail calls, and libpng and FreeType recover from errors in their input with `setjmp` and `longjmp`, which the WASI SDK builds on exceptions.
+  The module uses the standard exception handling instructions, not the legacy ones, which sets the minimum browser versions: Chrome 137, Firefox 131, and Safari 18.4.
 - The browser reports the errors of a shader after Skia has used it, so they only show in the console.

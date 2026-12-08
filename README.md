@@ -242,8 +242,8 @@ cd emsdk
 source ./emsdk_env.sh
 ```
 
-Build with the `wasm32-unknown-emscripten` target (`wasm32-unknown-unknown` is
-unsupported because it is [fundamentally incompatible with linking C code](https://github.com/rustwasm/team/issues/291#issuecomment-645482430):
+Build with the `wasm32-unknown-emscripten` target. The target `wasm32-unknown-unknown` is
+experimental and builds differently, see [below](#for-wasm32-unknown-unknown).
 
 ```bash
 export EMSDK=<path-to-emsdk>
@@ -288,6 +288,28 @@ export PATH="/opt/homebrew/opt/binutils/bin:$PATH"
 
 cargo build --target wasm32-unknown-emscripten
 ```
+
+### For `wasm32-unknown-unknown`
+
+This target is experimental. It builds a module for [wasm-bindgen](https://wasm-bindgen.github.io/wasm-bindgen/), which needs no Emscripten runtime in the browser. Prebuilt binaries are not provided, so Skia is built from source.
+
+Skia is compiled by the [WASI SDK](https://github.com/WebAssembly/wasi-sdk), a clang with a C and C++ runtime for WebAssembly. Download release 33 from its [releases page](https://github.com/WebAssembly/wasi-sdk/releases), unpack it, and set `WASI_SDK_PATH` to its directory. Without the variable, the build looks for the SDK in `/opt/wasi-sdk`.
+
+```bash
+export WASI_SDK_PATH=<path-to-wasi-sdk>
+rustup target add wasm32-unknown-unknown
+
+cargo build --target wasm32-unknown-unknown --features wgpu
+```
+
+The target differs from the others in these points:
+
+- The feature `gl` is not supported. The feature `wgpu` draws with Graphite on WebGPU, and on WebGL2 through `wgpu`'s GL backend.
+- The module has no files and no system fonts. `FontMgr::new()` returns a font manager without fonts, so load typefaces with `FontMgr::new_from_data`.
+- The module has a single thread.
+- The module uses WebAssembly's tail calls and the standard exception handling instructions, so it needs Chrome 137, Firefox 131, or Safari 18.4, or newer.
+
+[wasm-wgpu-example](wasm-wgpu-example) shows how to build and run a page.
 
 ### Skia
 
