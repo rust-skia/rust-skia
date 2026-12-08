@@ -207,6 +207,20 @@ test-macos:
     cargo test -p skia-safe --features "all-macos,ureq" --tests
     cargo build -p skia-safe --features "all-macos,ureq" --examples
 
+# The build finds the WASI SDK at `WASI_SDK_PATH`, or else at `/opt/wasi-sdk`.
+# Build `wasm-wgpu-example` with the feature `full`, in release or debug, into its `web/pkg`.
+wasm-example profile="release":
+    cd wasm-wgpu-example && cargo build {{ if profile == "release" { "--release" } else { "" } }} --target wasm32-unknown-unknown --features full
+    wasm-bindgen --target web --out-dir wasm-wgpu-example/web/pkg wasm-wgpu-example/target/wasm32-unknown-unknown/{{profile}}/wasm_wgpu_example.wasm
+
+# Serve the page of `wasm-wgpu-example` at http://127.0.0.1:<port>/.
+wasm-example-serve port="8000":
+    node scripts/wasm-example.mjs serve {{port}}
+
+# Check in headless Chrome that `wasm-wgpu-example` draws on each of `backends` without errors.
+wasm-example-check +backends="webgpu webgl cpu":
+    node scripts/wasm-example.mjs check {{backends}}
+
 # Regenerate the GitHub workflows from `mk-workflows`.
 workflows:
     cargo run -p mk-workflows

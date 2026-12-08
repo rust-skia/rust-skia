@@ -29,6 +29,8 @@ cargo build --release --target wasm32-unknown-unknown
 wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/release/wasm_wgpu_example.wasm
 ```
 
+From the repository's root, `just wasm-example` does both, with the feature `full`, and
+`just wasm-example debug` builds in debug.
 A debug build draws several times slower, most of all on WebGL2 and the CPU.
 
 The WebGL2 fallback is the default feature `webgl`.
@@ -39,13 +41,37 @@ The feature `full` turns on every optional `skia-safe` feature that the target s
 layout, SVG, Skottie, WebP, and WOFF2 fonts. It adds gallery tiles for them, and CI builds the
 example with it.
 
-Start a web server (requires Python 3):
+Start a web server, with `just wasm-example-serve` from the repository's root (requires Node), or
+with Python 3:
 
 ```shell
 python3 -m http.server --directory web
 ```
 
 Then open http://localhost:8000 in a browser with WebGPU.
+
+## Checking the Page
+
+`just wasm-example-check` loads the page in headless Chrome once for each backend, with
+`?backend=<backend>&frames=5`.
+It fails when the page throws or logs an error, when the backend is unavailable, or when the last
+frame is nearly a single color, as a black frame is.
+It prints each error in one line, and needs Node 22 and Chrome, Chromium, or Brave, which `CHROME`
+can name.
+Name backends to check only these, as in `just wasm-example-check webgl cpu`.
+
+A script that drives the page in a browser, such as a test or an agent, reads its state from the
+page instead of from screenshots and the console:
+
+- The body's `data-error` attribute holds the first error in one line: a panic's message, or an
+  exception's message with the first frame of its stack.
+  The console holds the full stack traces, which run to thousands of characters, and after a trap
+  every later call into the module logs another error.
+- With `frames=N`, the visible canvas keeps its last frame in its `data-snapshot` attribute, as a
+  PNG data URL.
+- The comparison's canvases can be read with `getImageData`.
+
+Browser automation often fails to take screenshots of the page while it animates.
 
 ## What the Page Shows
 
