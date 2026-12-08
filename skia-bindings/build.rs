@@ -52,7 +52,7 @@ fn main() -> Result<(), io::Error> {
     let binaries_config =
         binaries_config::BinariesConfiguration::from_features(&features, skia_debug);
 
-    platform::prepare_build(&cargo_target);
+    platform::prepare_build(&cargo_target, &features);
 
     //
     // skip attempting to download?

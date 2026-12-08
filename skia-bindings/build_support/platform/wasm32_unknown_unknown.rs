@@ -86,21 +86,21 @@ impl PlatformDetails for Wasm32UnknownUnknown {
         true
     }
 
-    fn prepare_build(&self) {
-        link_runtime();
-        use_sdk_libclang();
-    }
-
-    fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder) {
+    fn prepare_build(&self, features: &Features) {
         // Skia's WebGL interface calls Emscripten's GL functions, and the WASI SDK has no GL
-        // headers.
+        // headers. Checked here, because a build against a prebuilt Skia never asks for GN's
+        // arguments.
         assert!(
-            !config.features[feature::GL],
+            !features[feature::GL],
             "The feature `gl` is not supported on `wasm32-unknown-unknown`. Use the feature \
              `wgpu`, which draws on WebGPU and on WebGL2, or build for \
              `wasm32-unknown-emscripten`."
         );
+        link_runtime();
+        use_sdk_libclang();
+    }
 
+    fn gn_args(&self, _config: &BuildConfiguration, builder: &mut GnArgsBuilder) {
         let sdk = WasiSdk::find();
         sdk.warn_on_version_mismatch();
 

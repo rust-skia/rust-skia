@@ -66,12 +66,13 @@ pub fn builds_freetype_alongside_native(target: &Target, features: &Features) ->
 }
 
 /// Runs the target platform's preparations for the build script. Call it once, before anything
-/// loads libclang, because a platform may select the libclang that bindgen uses.
-pub fn prepare_build(target: &Target) {
+/// loads libclang, because a platform may select the libclang that bindgen uses, and before the
+/// build script starts any thread, because a platform may set environment variables.
+pub fn prepare_build(target: &Target, features: &Features) {
     // `src/wasm_libc.rs` is compiled under this configuration name. rustc checks the name on
     // every target, so every target declares it.
     println!("cargo:rustc-check-cfg=cfg(skia_wasm_libc)");
-    details(target).prepare_build();
+    details(target).prepare_build(features);
 }
 
 pub fn gn_args(config: &BuildConfiguration, mut builder: GnArgsBuilder) -> Vec<(String, String)> {
@@ -142,9 +143,10 @@ pub trait PlatformDetails {
         None
     }
 
-    /// Prepares the build script for the platform, for example by linking a runtime or by setting
-    /// environment variables that later steps read. Runs once, before Skia is built or bound.
-    fn prepare_build(&self) {}
+    /// Prepares the build script for the platform, for example by checking `features`, linking a
+    /// runtime, or setting environment variables that later steps read. Runs once, before Skia is
+    /// built or bound, and before the build script starts any thread.
+    fn prepare_build(&self, _features: &Features) {}
 
     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder);
     fn bindgen_args(&self, _target: &Target, _builder: &mut BindgenArgsBuilder) {}
