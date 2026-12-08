@@ -7,7 +7,9 @@
 //! defined in `src/wasm_libc.rs` instead, so the module imports nothing that a browser lacks.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
 
 use super::prelude::*;
 
@@ -103,8 +105,7 @@ impl PlatformDetails for Wasm32UnknownUnknown {
     }
 
     fn gn_args(&self, _config: &BuildConfiguration, builder: &mut GnArgsBuilder) {
-        let sdk = WasiSdk::find();
-        sdk.warn_on_version_mismatch();
+        let sdk = WasiSdk::get();
 
         builder.target(CLANG_TARGET.to_string());
         builder.cflags(COMMON_FLAGS.iter().map(|flag| flag.to_string()));
@@ -131,7 +132,7 @@ impl PlatformDetails for Wasm32UnknownUnknown {
     }
 
     fn bindgen_args(&self, _target: &Target, builder: &mut BindgenArgsBuilder) {
-        let sdk = WasiSdk::find();
+        let sdk = WasiSdk::get();
         sdk.warn_on_bindgen_clang_mismatch();
         // The SDK's libclang does not find its own builtin headers, such as `stddef.h`, when
         // bindgen loads it from `LIBCLANG_PATH`. Its install directory comes out empty, so it
@@ -139,7 +140,7 @@ impl PlatformDetails for Wasm32UnknownUnknown {
         if bindgen::clang_version().full.contains("wasi-sdk") {
             builder.bindgen_only_arg(format!(
                 "-resource-dir={}",
-                sdk.clang_resource_dir().display()
+                sdk.clang_resource_dir.display()
             ));
         }
 
@@ -154,7 +155,7 @@ impl PlatformDetails for Wasm32UnknownUnknown {
     /// Compiles the bindings with the WASI SDK's clang. `cc` knows no compiler for
     /// `wasm32-unknown-unknown` that has a C++ standard library.
     fn configure_cc(&self, cc_build: &mut cc::Build) {
-        let sdk = WasiSdk::find();
+        let sdk = WasiSdk::get();
         cc_build
             .compiler(sdk.bin("clang++"))
             .archiver(sdk.bin("llvm-ar"))
@@ -184,7 +185,7 @@ fn link_runtime() {
         return;
     }
     println!("cargo:rustc-cfg=skia_wasm_libc");
-    let sdk = WasiSdk::find();
+    let sdk = WasiSdk::get();
     let libs = sdk.sysroot().join("lib").join(CLANG_TARGET);
     // `noeh` holds libc++ without exception support, which matches `-fno-exceptions`.
     for dir in [libs.join("noeh"), libs, sdk.compiler_rt_dir()] {
@@ -212,75 +213,91 @@ fn use_sdk_libclang() {
     if cargo::env_var("LIBCLANG_PATH").is_some() {
         return;
     }
-    let lib = WasiSdk::find().root.join("lib");
-    // SAFETY: The build script has not started any other thread yet, so nothing reads the
-    // environment concurrently.
+    let lib = WasiSdk::get().root.join("lib");
+    // SAFETY: `prepare_build` runs before the build script starts any other thread, so nothing
+    // reads the environment concurrently.
     unsafe { std::env::set_var("LIBCLANG_PATH", lib) };
 }
 
 /// An installation of the WASI SDK.
 struct WasiSdk {
     root: PathBuf,
+    /// The SDK's `VERSION` file, whose first line is the release, such as `33.0+m`, followed by
+    /// lines such as `llvm-version: 22.1.0`. `None` if the SDK has none.
+    version_file: Option<String>,
+    /// Clang's resource directory, with its builtin headers and compiler-rt.
+    clang_resource_dir: PathBuf,
+    /// The major version of the SDK's clang, which names its resource directory.
+    clang_major: u32,
 }
 
 impl WasiSdk {
-    /// Finds the SDK at `WASI_SDK_PATH`, or at `/opt/wasi-sdk`.
+    /// The SDK, found on first use.
+    fn get() -> &'static Self {
+        static SDK: OnceLock<WasiSdk> = OnceLock::new();
+        SDK.get_or_init(Self::find)
+    }
+
+    /// Finds the SDK at `WASI_SDK_PATH`, or at `/opt/wasi-sdk`, and warns if it is not the release
+    /// that the build is tested with.
     fn find() -> Self {
         // `cargo::env_var` also makes cargo re-run the build script when the variable changes.
         let root = cargo::env_var("WASI_SDK_PATH")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(DEFAULT_WASI_SDK_PATH));
-        let sdk = Self { root };
-        if !sdk.bin("clang++").exists() {
+        let clang = bin(&root, "clang");
+        if !bin(&root, "clang++").exists() {
             panic!(
                 "The WASI SDK is not at `{}`. Install release {WASI_SDK_VERSION} from \
                  https://github.com/WebAssembly/wasi-sdk/releases and set `WASI_SDK_PATH` to it.",
-                sdk.root.display()
+                root.display()
             );
         }
+        let output = Command::new(&clang)
+            .arg("-print-resource-dir")
+            .output()
+            .unwrap_or_else(|error| panic!("Cannot run `{}`: {error}", clang.display()));
+        let clang_resource_dir = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+        let clang_major = clang_resource_dir
+            .file_name()
+            .and_then(|name| name.to_str()?.parse().ok())
+            .unwrap_or_else(|| {
+                panic!(
+                    "The resource directory `{}` of the WASI SDK's clang is not named after its \
+                     major version.",
+                    clang_resource_dir.display()
+                )
+            });
+        let sdk = Self {
+            version_file: fs::read_to_string(root.join("VERSION")).ok(),
+            root,
+            clang_resource_dir,
+            clang_major,
+        };
+        sdk.warn_on_version_mismatch();
         sdk
     }
 
     fn bin(&self, tool: &str) -> PathBuf {
-        let exe = if cfg!(windows) {
-            format!("{tool}.exe")
-        } else {
-            tool.to_string()
-        };
-        self.root.join("bin").join(exe)
+        bin(&self.root, tool)
     }
 
     fn sysroot(&self) -> PathBuf {
         self.root.join("share").join("wasi-sysroot")
     }
 
-    /// Clang's resource directory, with its builtin headers and compiler-rt. Its name is clang's
-    /// major version.
-    fn clang_resource_dir(&self) -> PathBuf {
-        let clang_lib = self.root.join("lib").join("clang");
-        fs::read_dir(&clang_lib)
-            .ok()
-            .and_then(|mut entries| entries.next())
-            .and_then(|entry| entry.ok())
-            .map(|entry| entry.path())
-            .unwrap_or_else(|| panic!("No clang resource directory in `{}`.", clang_lib.display()))
-    }
-
     /// The directory of compiler-rt's builtins.
     fn compiler_rt_dir(&self) -> PathBuf {
-        self.clang_resource_dir()
-            .join("lib")
-            .join(COMPILER_RT_TARGET)
-    }
-
-    /// The lines of the SDK's `VERSION` file, which start with the release, for example `34.0`,
-    /// followed by `name: value` lines such as `llvm-version: 23.1.0`.
-    fn version_file(&self) -> Option<String> {
-        fs::read_to_string(self.root.join("VERSION")).ok()
+        self.clang_resource_dir.join("lib").join(COMPILER_RT_TARGET)
     }
 
     fn warn_on_version_mismatch(&self) {
-        let Some(version_file) = self.version_file() else {
+        let Some(version_file) = &self.version_file else {
+            cargo::warning(format!(
+                "The WASI SDK at `{}` has no `VERSION` file, so its release is not checked. The \
+                 build is tested with release {WASI_SDK_VERSION}.",
+                self.root.display()
+            ));
             return;
         };
         let release = version_file.lines().next().unwrap_or_default().trim();
@@ -298,23 +315,25 @@ impl WasiSdk {
     /// SDK's libc++ headers differently or not at all. The SDK ships a libclang in its `lib`
     /// directory, which `LIBCLANG_PATH` can point to.
     fn warn_on_bindgen_clang_mismatch(&self) {
-        let sdk_major = self.version_file().and_then(|version_file| {
-            version_file
-                .lines()
-                .find_map(|line| line.strip_prefix("llvm-version:"))
-                .and_then(|version| version.trim().split('.').next()?.parse::<u32>().ok())
-        });
-        let Some(sdk_major) = sdk_major else {
-            return;
-        };
         if let Some((bindgen_major, _)) = bindgen::clang_version().parsed {
-            if bindgen_major < sdk_major {
+            if bindgen_major < self.clang_major {
                 cargo::warning(format!(
                     "The libclang used by bindgen has version {bindgen_major}, the WASI SDK's \
-                     clang version {sdk_major}. Set `LIBCLANG_PATH` to `{}`, or leave it unset.",
+                     clang version {}. Set `LIBCLANG_PATH` to `{}`, or leave it unset.",
+                    self.clang_major,
                     self.root.join("lib").display()
                 ));
             }
         }
     }
+}
+
+/// The path of the SDK's `tool` under its `root`.
+fn bin(root: &Path, tool: &str) -> PathBuf {
+    let exe = if cfg!(windows) {
+        format!("{tool}.exe")
+    } else {
+        tool.to_string()
+    };
+    root.join("bin").join(exe)
 }
