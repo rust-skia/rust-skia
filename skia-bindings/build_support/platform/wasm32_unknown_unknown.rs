@@ -31,6 +31,18 @@ const COMPILER_RT_TARGET: &str = "wasm32-unknown-wasip1";
 /// - libpng and FreeType recover from errors with `setjmp` and `longjmp`, which the WASI SDK
 ///   implements with WebAssembly's exception handling. Its `setjmp.h` requires
 ///   `-wasm-enable-sjlj`.
+/// - Skia's GN configuration compiles every WebAssembly build with `-pthread`, which turns on the
+///   `atomics` feature and makes `errno` and C++'s `thread_local` variables thread-local. The WASI
+///   SDK's libc is compiled without the feature, so its `errno` is an ordinary global. wasm-ld
+///   resolves a thread-local access to an ordinary global to the global's address plus the start
+///   of the thread-local data, which is never 0 since LLVM 23, and isn't 0 before it in a module
+///   with thread-local data such as Skia's. `errno = 0` then writes into the heap or out of the
+///   module's memory ([llvm-project#244886](https://github.com/llvm/llvm-project/issues/244886)).
+///   Turning the feature off again makes every such variable an ordinary global. The module has
+///   one thread, so the atomic operations, which then compile to plain ones, lose nothing.
+///   `-mno-atomics` is not allowed next to `-pthread`, so the flag goes to clang's frontend
+///   directly. `-Xclang` passes one argument on, so `-target-feature` and `-atomics` each need
+///   one.
 /// - clang emits the legacy exception handling instructions by default. Browsers reject a module
 ///   that mixes them with the standard ones, which Rust emits for unwinding panics, so Skia uses
 ///   the standard ones too.
@@ -47,6 +59,10 @@ const COMMON_FLAGS: &[&str] = &[
     "-wasm-enable-sjlj",
     "-mllvm",
     "-wasm-use-legacy-eh=false",
+    "-Xclang",
+    "-target-feature",
+    "-Xclang",
+    "-atomics",
 ];
 
 /// Flags for ICU, which Skia compiles for text layout. ICU reads the time zone from `tzset`,
