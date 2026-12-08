@@ -30,6 +30,13 @@ const COMPILER_RT_TARGET: &str = "wasm32-unknown-wasip1";
 ///
 /// - Skia's raster pipeline and skcms chain their stages with `[[clang::musttail]]`, which needs
 ///   WebAssembly's tail calls.
+/// - With tail calls, an optimizing clang 22 also turns ordinary calls in tail position into tail
+///   calls. For an argument that is a struct passed by value, it frees the caller's stack frame
+///   before the call but passes a pointer to the struct's copy in that frame. The callee then
+///   overwrites the copy with its own locals before reading it. Release builds of Graphite's
+///   stencil RenderSteps got garbage stencil settings this way, and `DawnGraphicsPipeline::Make`
+///   trapped on them. `-fno-optimize-sibling-calls` keeps only the tail calls that `musttail`
+///   requires.
 /// - libpng and FreeType recover from errors with `setjmp` and `longjmp`, which the WASI SDK
 ///   implements with WebAssembly's exception handling. Its `setjmp.h` requires
 ///   `-wasm-enable-sjlj`.
@@ -55,6 +62,7 @@ const COMPILER_RT_TARGET: &str = "wasm32-unknown-wasip1";
 ///   declares when its signal emulation is requested.
 const COMMON_FLAGS: &[&str] = &[
     "-mtail-call",
+    "-fno-optimize-sibling-calls",
     "-D_WASI_EMULATED_MMAN",
     "-D_WASI_EMULATED_SIGNAL",
     "-mllvm",
