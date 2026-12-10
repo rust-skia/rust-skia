@@ -6,6 +6,7 @@
 //! any other `wasm32` objects. The functions that the SDK's libc imports from a WASI host are
 //! defined in `src/wasm_libc.rs` instead, so the module imports nothing that a browser lacks.
 
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -226,7 +227,7 @@ fn use_sdk_libclang() {
     let lib = WasiSdk::get().root.join("lib");
     // SAFETY: `prepare_build` runs before the build script starts any other thread, so nothing
     // reads the environment concurrently.
-    unsafe { std::env::set_var("LIBCLANG_PATH", lib) };
+    unsafe { env::set_var("LIBCLANG_PATH", lib) };
 }
 
 /// An installation of the WASI SDK.
