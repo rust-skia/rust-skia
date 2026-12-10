@@ -282,6 +282,7 @@ pub fn generate_bindings(
         bindgen_args.extend(args.bindgen_only_args);
         bindgen_args.extend(args.shared_args.clone());
         cc_args.extend(args.shared_args);
+        builder = builder.detect_include_paths(args.detect_include_paths);
 
         let mut target_str = &target.to_string();
         let mut override_target = false;

@@ -85,6 +85,8 @@ pub struct BindgenAndCCArgs {
     pub shared_args: Vec<String>,
     pub bindgen_only_args: Vec<String>,
     pub target_override: Option<String>,
+    /// See [`BindgenArgsBuilder::skip_include_path_detection`].
+    pub detect_include_paths: bool,
 }
 
 pub fn bindgen_and_cc_args(target: &Target, sysroot: Option<&str>) -> BindgenAndCCArgs {
@@ -295,6 +297,7 @@ pub struct BindgenArgsBuilder {
     shared_args: Vec<String>,
     bindgen_only_args: Vec<String>,
     target_override: Option<String>,
+    detect_include_paths: bool,
 }
 
 impl BindgenArgsBuilder {
@@ -305,6 +308,7 @@ impl BindgenArgsBuilder {
             shared_args: Vec::new(),
             bindgen_only_args: Vec::new(),
             target_override: None,
+            detect_include_paths: true,
         }
     }
 
@@ -352,11 +356,17 @@ impl BindgenArgsBuilder {
             shared_args: self.shared_args,
             bindgen_only_args: self.bindgen_only_args,
             target_override: self.target_override,
+            detect_include_paths: self.detect_include_paths,
         }
     }
 
     pub fn override_target(&mut self, target: &str) {
         self.target_override = Some(target.to_owned());
+    }
+
+    /// Keeps bindgen from adding the include directories of the `clang` executable it finds.
+    pub fn skip_include_path_detection(&mut self) {
+        self.detect_include_paths = false;
     }
 }
 

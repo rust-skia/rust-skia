@@ -152,6 +152,8 @@ impl PlatformDetails for Wasm32UnknownUnknown {
             ));
         }
 
+        // Another clang would report include directories without the SDK's libc++.
+        builder.skip_include_path_detection();
         builder.override_target(CLANG_TARGET);
         builder.set_sysroot(sdk.sysroot().display().to_string());
         builder.args(COMMON_FLAGS.iter().map(|flag| flag.to_string()));
