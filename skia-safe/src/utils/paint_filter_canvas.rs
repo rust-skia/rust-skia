@@ -1,8 +1,12 @@
-use std::{ffi::c_void, fmt, ops::Deref};
+use std::{
+    ffi::{CStr, c_char, c_void},
+    fmt,
+    ops::Deref,
+};
 
-use skia_bindings::{self as sb, SkPaint};
+use skia_bindings::{self as sb, SkData, SkPaint, SkRect};
 
-use crate::{Canvas, OwnedCanvas, Paint};
+use crate::{Canvas, Data, OwnedCanvas, Paint, Rect, prelude::NativeTransmutable};
 
 /// Decides how each draw made through a [`PaintFilterCanvas`] is painted. This is
 /// `SkPaintFilterCanvas::onFilter`.
@@ -14,6 +18,17 @@ pub trait PaintFilter {
     ///
     /// A panic aborts the process, because this is called from C++.
     fn on_filter(&self, paint: &mut Paint) -> bool;
+
+    /// Called for every annotation drawn through the canvas with [`Canvas::draw_annotation`],
+    /// including those replayed from a picture. This is `SkPaintFilterCanvas::onDrawAnnotation`.
+    /// `value` is the annotation's data, if it has any.
+    ///
+    /// Annotations are not draws, so this only observes them, and they are still forwarded to the
+    /// target afterwards. Because [`PaintFilter::on_filter`] is not told which annotation came
+    /// before a draw, a filter can use this to keep track of context set up by the recording.
+    ///
+    /// The default does nothing. A panic aborts the process, because this is called from C++.
+    fn on_draw_annotation(&self, _rect: &Rect, _key: &str, _value: Option<&[u8]>) {}
 }
 
 impl<F: Fn(&mut Paint) -> bool> PaintFilter for F {
@@ -49,6 +64,7 @@ impl<'a, F: PaintFilter + 'a> PaintFilterCanvas<'a, F> {
                 target.native_ptr(),
                 &*filter as *const F as *mut c_void,
                 Some(on_filter_trampoline::<F>),
+                Some(on_draw_annotation_trampoline::<F>),
             )
         };
         Self {
@@ -88,12 +104,26 @@ unsafe extern "C" fn on_filter_trampoline<F: PaintFilter>(
     filter.on_filter(paint)
 }
 
+unsafe extern "C" fn on_draw_annotation_trampoline<F: PaintFilter>(
+    filter: *mut c_void,
+    rect: *const SkRect,
+    key: *const c_char,
+    value: *mut SkData,
+) {
+    let filter = unsafe { &*(filter as *const F) };
+    let rect = Rect::from_native_ref(unsafe { &*rect });
+    let key = unsafe { CStr::from_ptr(key) }.to_string_lossy();
+    // Shares the data for the duration of the call, so it outlives the `&[u8]` handed out.
+    let value = Data::from_unshared_ptr(value);
+    filter.on_draw_annotation(rect, &key, value.as_ref().map(|data| data.as_bytes()));
+}
+
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     use super::{PaintFilter, PaintFilterCanvas};
-    use crate::{Color, Paint, PictureRecorder, Rect, Surface, surfaces};
+    use crate::{Color, Data, Paint, PictureRecorder, Rect, Surface, surfaces};
 
     fn white_surface() -> Surface {
         let mut surface = surfaces::raster_n32_premul((10, 10)).unwrap();
@@ -172,5 +202,92 @@ mod tests {
             black_square(&moved[0]);
         }
         assert_eq!(center(&mut surface), Color::GREEN);
+    }
+
+    /// Records every annotation it is told about, and draws everything as is.
+    #[derive(Default)]
+    struct AnnotationLog(RefCell<Vec<(String, Option<Vec<u8>>)>>);
+
+    impl PaintFilter for AnnotationLog {
+        fn on_filter(&self, _: &mut Paint) -> bool {
+            true
+        }
+
+        fn on_draw_annotation(&self, _rect: &Rect, key: &str, value: Option<&[u8]>) {
+            self.0
+                .borrow_mut()
+                .push((key.to_owned(), value.map(<[u8]>::to_vec)));
+        }
+    }
+
+    #[test]
+    fn annotations_drawn_directly_reach_the_filter() {
+        let mut surface = white_surface();
+        let canvas = PaintFilterCanvas::new(surface.canvas(), AnnotationLog::default());
+        canvas.draw_annotation(
+            Rect::from_wh(10.0, 10.0),
+            "object",
+            &Data::new_copy(&[1, 2, 3, 4]),
+        );
+        assert_eq!(
+            *canvas.filter().0.borrow(),
+            vec![("object".to_owned(), Some(vec![1, 2, 3, 4]))]
+        );
+    }
+
+    #[test]
+    fn annotations_recorded_in_a_picture_reach_the_filter_in_order_with_the_draws() {
+        let bounds = Rect::from_wh(10.0, 10.0);
+        let mut recorder = PictureRecorder::new();
+        {
+            let canvas = recorder.begin_recording(bounds, true);
+            canvas.draw_annotation(bounds, "first", &Data::new_copy(&[1]));
+            black_square(canvas);
+            canvas.draw_annotation(bounds, "second", &Data::new_copy(&[2]));
+        }
+        let picture = recorder.finish_recording_as_picture(None).unwrap();
+
+        /// Remembers the last annotation seen when each draw was filtered.
+        #[derive(Default)]
+        struct Tracking {
+            current: RefCell<Vec<u8>>,
+            seen_by_draws: RefCell<Vec<Vec<u8>>>,
+        }
+
+        impl PaintFilter for Tracking {
+            fn on_filter(&self, _: &mut Paint) -> bool {
+                self.seen_by_draws
+                    .borrow_mut()
+                    .push(self.current.borrow().clone());
+                true
+            }
+
+            fn on_draw_annotation(&self, _: &Rect, _: &str, value: Option<&[u8]>) {
+                *self.current.borrow_mut() = value.unwrap_or_default().to_vec();
+            }
+        }
+
+        let mut surface = white_surface();
+        let canvas = PaintFilterCanvas::new(surface.canvas(), Tracking::default());
+        picture.playback(&canvas);
+
+        // The one draw happened after "first" and before "second".
+        assert_eq!(*canvas.filter().seen_by_draws.borrow(), vec![vec![1u8]]);
+        assert_eq!(*canvas.filter().current.borrow(), vec![2u8]);
+    }
+
+    #[test]
+    fn annotations_are_still_forwarded_to_the_target() {
+        let mut surface = white_surface();
+        let inner = PaintFilterCanvas::new(surface.canvas(), AnnotationLog::default());
+        {
+            // Its filter ignores annotations, so the inner canvas only sees them if they are forwarded.
+            let outer = PaintFilterCanvas::new(&inner, |_: &mut Paint| true);
+            outer.draw_annotation(Rect::from_wh(1.0, 1.0), "forwarded", &Data::new_copy(&[9]));
+        }
+        assert_eq!(
+            *inner.filter().0.borrow(),
+            vec![("forwarded".to_owned(), Some(vec![9]))]
+        );
     }
 }

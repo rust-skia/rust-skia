@@ -4477,26 +4477,40 @@ extern "C" bool C_SkParsePath_FromSVGString(const char* str, SkPath* out) {
 class RustPaintFilterCanvas : public SkPaintFilterCanvas {
     void *m_filter;
     bool (*m_onFilter)(void *, SkPaint *);
+    void (*m_onDrawAnnotation)(void *, const SkRect *, const char *, SkData *);
 
 public:
-    RustPaintFilterCanvas(SkCanvas *target, void *filter, bool (*onFilter)(void *, SkPaint *)) :
+    RustPaintFilterCanvas(
+        SkCanvas *target,
+        void *filter,
+        bool (*onFilter)(void *, SkPaint *),
+        void (*onDrawAnnotation)(void *, const SkRect *, const char *, SkData *)
+    ) :
         SkPaintFilterCanvas(target),
         m_filter(filter),
-        m_onFilter(onFilter)
+        m_onFilter(onFilter),
+        m_onDrawAnnotation(onDrawAnnotation)
     {}
 
 protected:
     bool onFilter(SkPaint &paint) const override {
         return (this->m_onFilter)(this->m_filter, &paint);
     }
+
+    void onDrawAnnotation(const SkRect &rect, const char key[], SkData *value) override {
+        (this->m_onDrawAnnotation)(this->m_filter, &rect, key, value);
+        // Still forward it to the target, which is what SkPaintFilterCanvas does on its own.
+        SkPaintFilterCanvas::onDrawAnnotation(rect, key, value);
+    }
 };
 
 extern "C" SkCanvas* C_RustPaintFilterCanvas_new(
     SkCanvas *target,
     void *filter,
-    bool (*onFilter)(void *, SkPaint *)
+    bool (*onFilter)(void *, SkPaint *),
+    void (*onDrawAnnotation)(void *, const SkRect *, const char *, SkData *)
 ) {
-    return new RustPaintFilterCanvas(target, filter, onFilter);
+    return new RustPaintFilterCanvas(target, filter, onFilter, onDrawAnnotation);
 }
 
 //
