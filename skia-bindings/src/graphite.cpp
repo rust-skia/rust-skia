@@ -124,6 +124,10 @@ extern "C" bool C_Context_isDeviceLost(const skgpu::graphite::Context* self) {
     return self->isDeviceLost();
 }
 
+extern "C" bool C_Context_oomed(skgpu::graphite::Context* self) {
+    return self->oomed();
+}
+
 extern "C" bool C_Context_setMutableState(
     skgpu::graphite::Context* self,
     const skgpu::graphite::BackendTexture* texture,
