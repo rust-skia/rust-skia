@@ -126,8 +126,8 @@ unsafe extern "C" fn on_draw_annotation_trampoline<F: PaintFilter>(
     let filter = unsafe { &*(filter as *const F) };
     let rect = Rect::from_native_ref(unsafe { &*rect });
     let key = unsafe { CStr::from_ptr(key) }.to_string_lossy();
-    // Shares the data for the duration of the call, so it outlives the `&[u8]` handed out.
-    let value = Data::from_unshared_ptr(value);
+    // Borrows the data, which the caller keeps alive for the call.
+    let value = Data::from_unshared_ptr_ref(&value);
     filter.on_draw_annotation(rect, &key, value.as_ref().map(|data| data.as_bytes()));
 }
 
