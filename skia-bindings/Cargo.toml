@@ -76,6 +76,7 @@ freetype-alongside-native = []
 # Panic when any compilation steps are required to run.
 # See <https://github.com/rust-skia/rust-skia/pull/1121>.
 no-compile = []
+rename-bundled-symbols = []
 
 jpeg = ["jpeg-encode", "jpeg-decode"]
 jpeg-encode = []
