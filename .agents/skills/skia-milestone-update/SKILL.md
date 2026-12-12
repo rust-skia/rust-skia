@@ -251,8 +251,6 @@ replays the old milestone's upstream-only commits as if they were fork patches.
   - `skia-wgpu/Cargo.toml` package version and exact `skia-bindings` dependency;
   - `skia-bindings/Cargo.toml` `[package.metadata].skia`, matching `NEW_TAG`
     exactly;
-  - `skia-bindings/Cargo.toml` `[package.metadata].dawn`, `.jinja2`, and `.markupsafe`,
-    see the Dawn note below;
   - `skia-safe/src/core/milestone.rs` `MILESTONE` constant, matching `SK_MILESTONE`
     in `include/core/SkMilestone.h`.
   `Cargo.lock` is gitignored and untracked, so it is not part of the commit. Delete it
@@ -353,46 +351,38 @@ replays the old milestone's upstream-only commits as if they were fork patches.
     `third_party` build files list against the checkouts of the pinned libraries. It fails
     and names the libraries it skipped when their checkout is not at the pin.
   - Record the pins in the PR's Third-party dependencies section.
-- **Dawn headers (`wgpu` feature):** source builds with `wgpu` generate Skia's WebGPU
-  headers from the Dawn revision in `[package.metadata].dawn`
-  (`docs/adr/0003`). No file in the repository shows how they change, so every tag cut
-  diffs them.
-  - The fork's `DEPS` has no entries for Dawn and for Jinja2 and MarkupSafe, the Python
-    packages of Dawn's generator. Take their revisions from upstream, and copy them into
-    `[package.metadata].dawn`, `.jinja2`, and `.markupsafe`:
-
-    ```sh
-    git -C skia-bindings/skia show upstream/chrome/mNEW:DEPS | grep -E 'dawn.git@|/jinja2@|/markupsafe@'
-    ```
-
-  - Before bumping, build with the old revision and keep its output. The generated files
-    are in `out/dawn` of the newest `skia-bindings` build directory, next to
-    `out/skia/bindings.rs`. Cargo's build directory layout differs between versions, so take
-    the directory from `just locate-bindings`, which finds the newest `bindings.rs` in either
-    layout:
+- **Dawn headers (`wgpu` feature):** `skia-bindings/dawn` holds Skia's WebGPU headers,
+  generated from the Dawn revision in Skia's upstream `DEPS` (`docs/adr/0003`). Every tag cut
+  regenerates them and reviews their diff.
+  - Before regenerating, build with the checked-in headers and keep the `wgpu*` functions that
+    `libskia-bindings.a` leaves undefined. Cargo's build directory layout differs between
+    versions, so take the directory from `just locate-bindings`, which finds the newest
+    `bindings.rs` in either layout:
 
     ```sh
     cargo build -p skia-bindings --features wgpu
     out=$(dirname "$(dirname "$(just locate-bindings)")")
-    cp -R "$out/dawn" "$TMPDIR/dawn-old"
     nm -u "$out/skia/libskia-bindings.a" | grep -oE 'wgpu[A-Z][A-Za-z]*' | sort -u > "$TMPDIR/wgpu-old.txt"
     ```
 
-    `out/dawn/REVISION` names the Dawn, Jinja2, and MarkupSafe revisions the output was
-    generated from. An existing build directory whose `REVISION` names the old revisions can
-    serve as the old side instead of a new build.
-  - Bump `[package.metadata].dawn`, build again, and diff:
+  - Regenerate the headers with the submodule checked out at `NEW_TAG`. The recipe reads the
+    revisions of Dawn and of Jinja2 and MarkupSafe, the Python packages of Dawn's generator, from
+    the upstream `DEPS` at the commit of `upstream/chrome/mNEW_MILESTONE` that the checkout is
+    based on, so it needs that branch fetched. A checkout of `OLD_TAG` would yield the old
+    revisions. It prints the three revisions for the PR's Dawn headers section. Then build again
+    and diff:
 
     ```sh
+    just dawn-headers NEW_MILESTONE
+    git diff --stat -- skia-bindings/dawn
     cargo build -p skia-bindings --features wgpu
     out=$(dirname "$(dirname "$(just locate-bindings)")")
-    diff -ru "$TMPDIR/dawn-old" "$out/dawn"
     nm -u "$out/skia/libskia-bindings.a" | grep -oE 'wgpu[A-Z][A-Za-z]*' | sort -u > "$TMPDIR/wgpu-new.txt"
     diff "$TMPDIR/wgpu-old.txt" "$TMPDIR/wgpu-new.txt"
     ```
 
-  - Read the whole diff of `include/dawn/webgpu.h`, and diff Skia's Dawn backend between
-    the tags for new WebGPU calls:
+  - Read the whole diff of `include/dawn/webgpu.h` (`git diff -- skia-bindings/dawn`), and
+    diff Skia's Dawn backend between the tags for new WebGPU calls:
 
     ```sh
     git -C skia-bindings/skia diff refs/tags/OLD_TAG..refs/tags/NEW_TAG -- src/gpu/graphite/dawn include/gpu/graphite/dawn
@@ -412,6 +402,9 @@ replays the old milestone's upstream-only commits as if they were fork patches.
     `wgpuDeviceHasFeature` check in Skia needs a decision whether the shim reports the
     feature, recorded in `skia-wgpu/FEATURES.md`, whose stated milestone moves to the new one.
     Surface these changes to the user, as for the build organization diff above.
+  - Commit the regenerated `skia-bindings/dawn` in the milestone PR. Builds read the headers
+    only from there, so without it they compile Skia's new Dawn backend against the old
+    headers.
   - Re-check the release poll. Two kinds of Skia callbacks run while the shim's device and
     Skia's shared context are being torn down: the poll at the release of the last device
     handle fires the callbacks with `AllowSpontaneous`, and the release of the instance fires
