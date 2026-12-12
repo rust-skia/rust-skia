@@ -44,6 +44,7 @@ impl fmt::Debug for ContextOptions {
                 "thread_safe_shared_resources",
                 &self.thread_safe_shared_resources(),
             )
+            .field("enable_runtime_opts", &self.enable_runtime_opts())
             .finish()
     }
 }
@@ -92,6 +93,12 @@ impl ContextOptions {
         self.native().fThreadSafeSharedResources
     }
 
+    /// Enables runtime CPU feature detection and SIMD function pointer initialization during
+    /// [`Context`] creation. (`true` is the default value.)
+    pub fn enable_runtime_opts(&self) -> bool {
+        self.native().fEnableRuntimeOpts
+    }
+
     /// Sets the maximum number of entries in the typeface cache.
     pub fn set_typeface_cache_count_limit(&mut self, limit: i32) -> &mut Self {
         self.native_mut().fTypefaceCacheCountLimit = limit;
@@ -120,6 +127,13 @@ impl ContextOptions {
     /// Sets the maximum total memory (in bytes) used by the font/strike cache.
     pub fn set_font_cache_limit(&mut self, limit: usize) -> &mut Self {
         self.native_mut().fFontCacheLimit = limit;
+        self
+    }
+
+    /// Sets whether runtime CPU feature detection and SIMD function pointer initialization run
+    /// during [`Context`] creation.
+    pub fn set_enable_runtime_opts(&mut self, enable: bool) -> &mut Self {
+        self.native_mut().fEnableRuntimeOpts = enable;
         self
     }
 }
