@@ -215,17 +215,6 @@ Milestone m157: crates `0.157.0`, Skia submodule tag `m157.2`. The PR is rust-sk
 
 ---
 
-# m159 update (2026-11-24)
-
-Milestone m159: crates `0.159.0`, Skia submodule tag `m159.0`. The docs of the new and changed m159 items:
-
-- `Context::make_recorder()`, from the comment on `makeRecorder()` in `include/core/SkContext.h`. The sentence that `BackendSelection::GPU` returns `None` without a GPU backend comes from the comment on `kGPU`.
-- `BackendSelection`, rust-skia's own summary. Its variants keep the bindgen re-export without docs, because the C++ comments are plain `//` comments that bindgen does not carry.
-- The cache methods of `Context` (`font_cache_limit()` through `set_typeface_cache_count_limit()`), from the matching functions of `include/core/SkGraphics.h`, because `include/core/SkContext.h` documents none of them. The C++ parameter lists are left out, because each method has one parameter.
-- `OwnedRecorder`, rust-skia's own; it has no C++ counterpart.
-
----
-
 # m158 update (2026-11-13)
 
 Milestone m158: crates `0.158.0`, Skia submodule tag `m158.2`. The PR is rust-skia/rust-skia#1357. The docs of the new and changed m158 items are ported completely from the m158 headers:
@@ -234,6 +223,17 @@ Milestone m158: crates `0.158.0`, Skia submodule tag `m158.2`. The PR is rust-sk
 - `ParagraphStyle::height()` and `set_height()`, whose `#[deprecated]` note comes from the `DEPRECATED` comment in `modules/skparagraph/include/ParagraphStyle.h`. The C++ sentence "Kept until clients stop calling it" is left out, because the attribute itself says that.
 - `webp_encoder::Options::method`, from `fMethod` in `include/encode/SkWebpEncoder.h`. The sentence that a value above 6 makes encoding fail is rust-skia's own.
 - `make_ganesh()` of the `d3d`, `gl`, `mtl`, and `vk` Ganesh modules and `make_graphite()` of the `mtl` and `vk` Graphite modules, from `SkContexts::MakeGanesh()` and `SkContexts::MakeGraphite()` in the backend headers under `include/gpu/ganesh/` and `include/gpu/graphite/`. The sentence that `None` selects Skia's default options is rust-skia's own.
+
+---
+
+# m159 update (2026-11-24)
+
+Milestone m159: crates `0.159.0`, Skia submodule tag `m159.1`. The PR is rust-skia/rust-skia#1389. The docs of the new and changed m159 items:
+
+- `Context::make_recorder()`, from the comment on `makeRecorder()` in `include/core/SkContext.h`. The sentence that `BackendSelection::GPU` returns `None` without a GPU backend comes from the comment on `kGPU`.
+- `BackendSelection`, rust-skia's own summary. Its variants keep the bindgen re-export without docs, because the C++ comments are plain `//` comments that bindgen does not carry.
+- The cache methods of `Context` (`font_cache_limit()` through `set_typeface_cache_count_limit()`), from the matching functions of `include/core/SkGraphics.h`, because `include/core/SkContext.h` documents none of them. The C++ parameter lists are left out, because each method has one parameter.
+- `OwnedRecorder`, rust-skia's own; it has no C++ counterpart.
 
 ---
 
