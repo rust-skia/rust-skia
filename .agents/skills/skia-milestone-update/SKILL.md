@@ -9,7 +9,8 @@ This skill performs a Skia milestone update for rust-skia, aligning it with a ne
 Skia `chrome/mXX` branch. Use the bundled [`PR_TEMPLATE.md`](PR_TEMPLATE.md) as
 the working PR checklist and follow every item in order. The item on the Chrome
 release date blocks every item below it. While that release is 7 or more days away, stop
-at that item and tell the user the date. It is based on the
+at that item and tell the user the date. Write the date into that item when the PR is opened, so
+reviewers see when the milestone can ship. It is based on the
 [Template: Skia Milestone Update PR](https://github.com/rust-skia/rust-skia/wiki/Template:-Skia-Milestone-Update-PR)
 wiki page and extends it with project-specific coverage such as Graphite.
 
