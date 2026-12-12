@@ -1,7 +1,7 @@
 use std::{fs, io};
 
 use build_support::{
-    binaries_config,
+    binaries_config, bundled_symbols,
     cargo::{self, Target},
     features, platform, skia, skia_bindgen,
 };
@@ -158,6 +158,10 @@ fn main() -> Result<(), io::Error> {
         build_support::binary_cache::publish(&binaries_config, &staging_directory);
     }
 
+    if cfg!(feature = "rename-bundled-symbols") {
+        rename_bundled_symbols(&binaries_config)?;
+    }
+
     Ok(())
 }
 
@@ -208,6 +212,29 @@ fn generate_bindings(
         target,
         sysroot,
     );
+}
+
+fn rename_bundled_symbols(
+    binaries_config: &binaries_config::BinariesConfiguration,
+) -> Result<(), io::Error> {
+    let target = cargo::target();
+    if !bundled_symbols::applies_to(&target) {
+        cargo::warning(format!(
+            "rename-bundled-symbols has no effect on {target}, which does not link ELF objects."
+        ));
+        return Ok(());
+    }
+    if skia::env::use_system_libraries() {
+        cargo::warning(
+            "rename-bundled-symbols has no effect with SKIA_USE_SYSTEM_LIBRARIES, because Skia then links the system libraries.",
+        );
+        return Ok(());
+    }
+    bundled_symbols::rename_in_archives(binaries_config.built_libraries(true).map(|lib| {
+        binaries_config
+            .output_directory
+            .join(target.library_to_filename(lib))
+    }))
 }
 
 /// On docs.rs, rustdoc runs inside a container with no networking, so copy a pre-generated

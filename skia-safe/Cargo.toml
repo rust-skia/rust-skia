@@ -58,6 +58,7 @@ embed-freetype = ["skia-bindings/embed-freetype"]
 freetype-woff2 = ["skia-bindings/freetype-woff2"]
 freetype-alongside-native = ["skia-bindings/freetype-alongside-native"]
 no-compile = ["skia-bindings/no-compile"]
+rename-bundled-symbols = ["skia-bindings/rename-bundled-symbols"]
 # test only
 save-svg-images = []
 

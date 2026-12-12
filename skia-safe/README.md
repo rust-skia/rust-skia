@@ -150,6 +150,12 @@ On macOS and Windows, this feature builds and embeds FreeType next to CoreText a
 
 No prebuilt binaries include FreeType for these platforms, so Skia is built from source. On the other platforms, this feature is ignored with a warning: either they use FreeType anyway, or they are not supported yet. To get FreeType everywhere, enable `embed-freetype` and `freetype-alongside-native` together: `embed-freetype` is then ignored where FreeType is built next to a native backend.
 
+### `rename-bundled-symbols`
+
+On Linux and the other targets that link ELF objects, Skia's archives contain the HarfBuzz and libwebp that Skia builds, under their public names: `hb_*`, `WebP*`, `VP8*`, and `SharpYuv*`. If an application also links the system HarfBuzz or libwebp, for example through GTK or Pango, the linker binds some of these calls to Skia's copy and others to the system's, and the application can crash. `rename-bundled-symbols` renames these symbols in all of Skia's archives after they are downloaded or built: `hb_` becomes `hk_`, `WebP` becomes `SkWP`, `VP8` becomes `SV8`, and `SharpYuv` becomes `SkShpYuv`. Skia keeps calling its own copies, and the system libraries keep their names.
+
+With this feature, code outside Skia can no longer call the HarfBuzz and libwebp functions that Skia contains, for example a crate that relies on Skia to provide HarfBuzz. On macOS, iOS, Windows, and WebAssembly, and with `SKIA_USE_SYSTEM_LIBRARIES`, this feature has no effect and prints a warning.
+
 ## Multithreading
 
 Conflicting with Rust philosophy, we've decided to fully support Skia's reference counting semantics, which means that all reference counted types can be cloned and modified from within the same thread. To send a reference counted type to another thread, its reference count must be 1, and must be wrapped with the `Sendable` type and then unwrapped in the receiving thread. The following functions support the sending mechanism:
