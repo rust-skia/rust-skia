@@ -335,10 +335,6 @@ pub fn build(
         );
     }
 
-    // `skia-bindings` compiles Skia's Dawn backend against the generated Dawn headers.
-    #[cfg(feature = "wgpu")]
-    crate::build_support::dawn::prepare(python, offline);
-
     configure_skia(build, config, python, &gn);
     build_skia(config, &ninja);
 }
