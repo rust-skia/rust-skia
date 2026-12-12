@@ -67,13 +67,15 @@ impl TextBlob {
     /// - `paint` optional paint specifying stroking and path effect that affects the result
     pub fn get_intercepts(&self, bounds: [scalar; 2], paint: Option<&Paint>) -> Vec<scalar> {
         unsafe {
-            let count = self.native().getIntercepts(
+            let count = sb::C_SkTextBlob_getIntercepts(
+                self.native(),
                 bounds.as_ptr(),
                 ptr::null_mut(),
                 paint.native_ptr_or_null(),
             );
             let mut intervals = vec![Default::default(); count.try_into().unwrap()];
-            let count_2 = self.native().getIntercepts(
+            let count_2 = sb::C_SkTextBlob_getIntercepts(
+                self.native(),
                 bounds.as_ptr(),
                 intervals.as_mut_ptr(),
                 paint.native_ptr_or_null(),

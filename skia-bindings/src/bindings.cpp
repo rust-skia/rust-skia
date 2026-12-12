@@ -1570,6 +1570,10 @@ extern "C" bool C_SkMatrix_invert(const SkMatrix* self, SkMatrix* inverse) {
     return self->invert(inverse);
 }
 
+extern "C" bool C_SkMatrix_getMinMaxScales(const SkMatrix* self, SkScalar* scaleFactors) {
+    return self->getMinMaxScales(SkSpan<SkScalar, 2>(scaleFactors, 2));
+}
+
 extern "C" bool C_SkMatrix_isFinite(const SkMatrix* self) {
     return self->isFinite();
 }
@@ -2103,6 +2107,10 @@ extern "C" void C_SkTextBlob_unref(const SkTextBlob* self) {
 
 extern "C" bool C_SkTextBlob_unique(const SkTextBlob* self) {
     return self->unique();
+}
+
+extern "C" int C_SkTextBlob_getIntercepts(const SkTextBlob* self, const SkScalar* bounds, SkScalar* intervals, const SkPaint* paint) {
+    return self->getIntercepts(SkSpan<const SkScalar, 2>(bounds, 2), intervals, paint);
 }
 
 extern "C" SkTextBlob* C_SkTextBlob_MakeFromText(const void* text, size_t byteLength, const SkFont* font, SkTextEncoding encoding) {
@@ -3716,7 +3724,8 @@ extern "C" SkColorFilter* C_SkLumaColorFilter_Make() {
 //
 
 extern "C" SkColorFilter* C_SkOverdrawColorFilter_MakeWithSkColors(const SkColor colors[SkOverdrawColorFilter::kNumColors]) {
-    return SkOverdrawColorFilter::MakeWithSkColors(colors).release();
+    return SkOverdrawColorFilter::MakeWithSkColors(
+        SkSpan<const SkColor, SkOverdrawColorFilter::kNumColors>(colors, SkOverdrawColorFilter::kNumColors)).release();
 }
 
 //
