@@ -7,7 +7,12 @@ use std::{
 use super::cargo::Target;
 
 // why: ELF and ar symbol tables point at names by offset, so each name must keep its length.
-const RENAMES: &[(&[u8], &[u8])] = &[(b"hb_", b"hk_"), (b"WebP", b"SkWP"), (b"VP8", b"SV8")];
+const RENAMES: &[(&[u8], &[u8])] = &[
+    (b"hb_", b"hk_"),
+    (b"WebP", b"SkWP"),
+    (b"VP8", b"SV8"),
+    (b"SharpYuv", b"SkShpYuv"),
+];
 
 const ARCHIVE_MAGIC: &[u8] = b"!<arch>\n";
 const MEMBER_HEADER_SIZE: usize = 60;
@@ -15,7 +20,11 @@ const ELF_MAGIC: &[u8] = b"\x7fELF";
 const SHT_SYMTAB: u32 = 2;
 
 pub fn applies_to(target: &Target) -> bool {
-    target.vendor != "apple" && !target.is_windows() && !target.is_emscripten()
+    target.vendor != "apple"
+        && !target.is_windows()
+        && !target.is_emscripten()
+        && target.architecture != "wasm32"
+        && target.architecture != "wasm64"
 }
 
 pub fn rename_in_archives(archives: impl IntoIterator<Item = PathBuf>) -> io::Result<()> {
@@ -25,85 +34,124 @@ pub fn rename_in_archives(archives: impl IntoIterator<Item = PathBuf>) -> io::Re
     Ok(())
 }
 
-fn rename_in_archive_file(path: &Path) -> io::Result<()> {
+fn rename_in_archive_file(path: &Path) -> io::Result<bool> {
     let mut archive = fs::read(path)?;
-    rename_in_archive(&mut archive)
+    let changed = rename_in_archive(&mut archive)
         .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
-    fs::write(path, archive)
+    if changed {
+        fs::write(path, archive)?;
+    }
+    Ok(changed)
 }
 
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
 
-fn rename_in_names(names: &mut [u8]) {
+fn add(a: usize, b: usize) -> io::Result<usize> {
+    a.checked_add(b)
+        .ok_or_else(|| invalid("offset arithmetic overflows"))
+}
+
+fn mul(a: usize, b: usize) -> io::Result<usize> {
+    a.checked_mul(b)
+        .ok_or_else(|| invalid("offset arithmetic overflows"))
+}
+
+fn rename_in_names(names: &mut [u8]) -> bool {
+    let mut changed = false;
     for (from, to) in RENAMES {
         debug_assert_eq!(from.len(), to.len());
         let mut at = 0;
         while at + from.len() <= names.len() {
             if names[at..].starts_with(from) {
                 names[at..at + to.len()].copy_from_slice(to);
+                changed = true;
                 at += from.len();
             } else {
                 at += 1;
             }
         }
     }
+    changed
 }
 
-fn rename_in_archive(archive: &mut [u8]) -> io::Result<()> {
+fn member_size(field: &[u8]) -> Option<usize> {
+    let digits = std::str::from_utf8(field).ok()?.trim_matches(' ');
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+fn rename_in_archive(archive: &mut [u8]) -> io::Result<bool> {
     if !archive.starts_with(ARCHIVE_MAGIC) {
         return Err(invalid("not a System V (GNU) ar archive"));
     }
+    let mut changed = false;
     let mut at = ARCHIVE_MAGIC.len();
     while at < archive.len() {
-        let header = archive
-            .get(at..at + MEMBER_HEADER_SIZE)
+        let header = add(at, MEMBER_HEADER_SIZE)
+            .ok()
+            .and_then(|end| archive.get(at..end))
             .ok_or_else(|| invalid(format!("truncated member header at {at}")))?;
         let name = header[..16].to_vec();
-        let size: usize = std::str::from_utf8(&header[48..58])
-            .ok()
-            .and_then(|s| s.trim().parse().ok())
+        let size = member_size(&header[48..58])
             .ok_or_else(|| invalid(format!("invalid member size at {at}")))?;
         at += MEMBER_HEADER_SIZE;
-        let member = archive
-            .get_mut(at..at + size)
+        let member = add(at, size)
+            .ok()
+            .and_then(|end| archive.get_mut(at..end))
             .ok_or_else(|| invalid(format!("truncated member at {at}")))?;
         if name.starts_with(b"/ ") {
-            rename_in_symbol_index(member, 4)?;
+            changed |= rename_in_symbol_index(member, 4)?;
         } else if name.starts_with(b"/SYM64/") {
-            rename_in_symbol_index(member, 8)?;
+            changed |= rename_in_symbol_index(member, 8)?;
         } else if !name.starts_with(b"//") {
             let name = String::from_utf8_lossy(&name);
             let name = name.trim_end();
             if !member.starts_with(ELF_MAGIC) {
                 return Err(invalid(format!("member {name} is not an ELF object")));
             }
-            rename_in_elf(member).map_err(|e| invalid(format!("member {name}: {e}")))?;
+            changed |= rename_in_elf(member).map_err(|e| invalid(format!("member {name}: {e}")))?;
         }
-        at += size + size % 2;
+        at = add(at, size)
+            .and_then(|end| add(end, size % 2))
+            .map_err(|_| invalid(format!("member size at {at} overflows")))?;
     }
-    Ok(())
+    Ok(changed)
 }
 
-fn rename_in_symbol_index(index: &mut [u8], word: usize) -> io::Result<()> {
+fn rename_in_symbol_index(index: &mut [u8], word: usize) -> io::Result<bool> {
     // why: the ar symbol index stores its count big-endian on every target.
     let count = index
         .get(..word)
-        .map(|bytes| bytes.iter().fold(0usize, |n, &b| n << 8 | usize::from(b)))
+        .map(|bytes| bytes.iter().fold(0u64, |n, &b| n << 8 | u64::from(b)))
         .ok_or_else(|| invalid("truncated symbol index"))?;
-    let names = count
-        .checked_add(1)
+    let names = usize::try_from(count)
+        .ok()
+        .and_then(|count| count.checked_add(1))
         .and_then(|words| words.checked_mul(word))
         .and_then(|start| index.get_mut(start..))
         .ok_or_else(|| invalid("truncated symbol index"))?;
-    rename_in_names(names);
-    Ok(())
+    Ok(rename_in_names(names))
 }
 
 struct Elf {
     is_64: bool,
     is_le: bool,
+}
+
+struct SectionHeaderTable {
+    offset: usize,
+    entry_size: usize,
+    count: usize,
+}
+
+impl SectionHeaderTable {
+    fn entry(&self, index: usize) -> io::Result<usize> {
+        add(self.offset, mul(index, self.entry_size)?)
+    }
 }
 
 impl Elf {
@@ -125,7 +173,7 @@ impl Elf {
         self.uint(object, at, if self.is_64 { 8 } else { 4 })
     }
 
-    fn section_header_table(&self, object: &[u8]) -> io::Result<(usize, usize, usize)> {
+    fn section_header_table(&self, object: &[u8]) -> io::Result<SectionHeaderTable> {
         let (offset_at, entry_size_at) = if self.is_64 {
             (0x28, 0x3a)
         } else {
@@ -136,9 +184,31 @@ impl Elf {
         let mut count = self.uint(object, entry_size_at + 2, 2)?;
         // why: ELF stores a section count above 0xff00 in the first section header's size instead.
         if count == 0 && offset != 0 {
-            count = self.word(object, offset + self.size_field())?;
+            count = self.word(object, add(offset, self.size_field())?)?;
         }
-        Ok((offset, entry_size, count))
+        if count != 0 {
+            if offset == 0 {
+                return Err(invalid("ELF sections without a section header table"));
+            }
+            if entry_size < self.min_entry_size() {
+                return Err(invalid(format!(
+                    "ELF section header size {entry_size} too small"
+                )));
+            }
+            let end = add(offset, mul(count, entry_size)?)?;
+            if end > object.len() {
+                return Err(invalid("ELF section header table out of bounds"));
+            }
+        }
+        Ok(SectionHeaderTable {
+            offset,
+            entry_size,
+            count,
+        })
+    }
+
+    fn min_entry_size(&self) -> usize {
+        if self.is_64 { 64 } else { 40 }
     }
 
     fn offset_field(&self) -> usize {
@@ -154,8 +224,8 @@ impl Elf {
     }
 
     fn section_range(&self, object: &[u8], header: usize) -> io::Result<Range<usize>> {
-        let offset = self.word(object, header + self.offset_field())?;
-        let size = self.word(object, header + self.size_field())?;
+        let offset = self.word(object, add(header, self.offset_field())?)?;
+        let size = self.word(object, add(header, self.size_field())?)?;
         offset
             .checked_add(size)
             .filter(|&end| end <= object.len())
@@ -164,7 +234,7 @@ impl Elf {
     }
 }
 
-fn rename_in_elf(object: &mut [u8]) -> io::Result<()> {
+fn rename_in_elf(object: &mut [u8]) -> io::Result<bool> {
     let identification = object
         .get(4..6)
         .ok_or_else(|| invalid("truncated ELF header"))?;
@@ -180,25 +250,33 @@ fn rename_in_elf(object: &mut [u8]) -> io::Result<()> {
             data => return Err(invalid(format!("unknown ELF data encoding {data}"))),
         },
     };
-    let (table, entry_size, count) = elf.section_header_table(object)?;
-    for index in 0..count {
-        let header = table + index * entry_size;
-        if elf.uint(object, header + 4, 4)? != SHT_SYMTAB as usize {
+    let table = elf.section_header_table(object)?;
+    let mut changed = false;
+    for index in 0..table.count {
+        let header = table.entry(index)?;
+        if elf.uint(object, add(header, 4)?, 4)? != SHT_SYMTAB as usize {
             continue;
         }
-        let link = elf.uint(object, header + elf.link_field(), 4)?;
-        let names = elf.section_range(object, table + link * entry_size)?;
-        rename_in_names(&mut object[names]);
+        let link = elf.uint(object, add(header, elf.link_field())?, 4)?;
+        if link >= table.count {
+            return Err(invalid(format!(
+                "ELF symbol table links to section {link} of {}",
+                table.count
+            )));
+        }
+        let names = elf.section_range(object, table.entry(link)?)?;
+        changed |= rename_in_names(&mut object[names]);
     }
-    Ok(())
+    Ok(changed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const STRTAB: &[u8] = b"\0hb_font_create\0SkWebPDecode\0VP8GetInfo\0keep_me\0";
-    const RENAMED_STRTAB: &[u8] = b"\0hk_font_create\0SkSkWPDecode\0SV8GetInfo\0keep_me\0";
+    const STRTAB: &[u8] = b"\0hb_font_create\0SkWebPDecode\0VP8GetInfo\0SharpYuvConvert\0keep_me\0";
+    const RENAMED_STRTAB: &[u8] =
+        b"\0hk_font_create\0SkSkWPDecode\0SV8GetInfo\0SkShpYuvConvert\0keep_me\0";
 
     struct Layout {
         is_64: bool,
@@ -325,8 +403,8 @@ mod tests {
     #[test]
     fn renaming_twice_changes_nothing_more() {
         let mut names = STRTAB.to_vec();
-        rename_in_names(&mut names);
-        rename_in_names(&mut names);
+        assert!(rename_in_names(&mut names));
+        assert!(!rename_in_names(&mut names));
         assert_eq!(names, RENAMED_STRTAB);
     }
 
@@ -453,5 +531,104 @@ mod tests {
         assert!(!applies_to(&target("aarch64-apple-darwin")));
         assert!(!applies_to(&target("x86_64-pc-windows-msvc")));
         assert!(!applies_to(&target("wasm32-unknown-emscripten")));
+        assert!(!applies_to(&target("wasm32-unknown-unknown")));
+        assert!(!applies_to(&target("wasm32-wasip1")));
+        assert!(!applies_to(&target("wasm64-unknown-unknown")));
+    }
+
+    fn crafted_archive_member_size(size: &str) -> Vec<u8> {
+        let mut archive = archive(&[member("a.o/", &ELF64_LE.object(STRTAB))]);
+        let field = ARCHIVE_MAGIC.len() + 48;
+        archive[field..field + 10].copy_from_slice(format!("{size:<10}").as_bytes());
+        archive
+    }
+
+    #[test]
+    fn rejects_member_sizes_that_overflow_or_are_not_digits() {
+        for size in ["9999999999", "+100", "-1", "", "12 34"] {
+            let mut archive = crafted_archive_member_size(size);
+            assert!(rename_in_archive(&mut archive).is_err(), "size {size:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_symbol_index_counts_past_the_index() {
+        let mut index = symbol_index(8, b"hb_x\0");
+        index[..8].copy_from_slice(&u64::MAX.to_be_bytes());
+        let mut archive = archive(&[member("/SYM64/", &index)]);
+        assert!(rename_in_archive(&mut archive).is_err());
+    }
+
+    fn set_section_count(object: &mut Vec<u8>, count: usize) {
+        ELF64_LE.put(object, 0x3c, 2, 0);
+        let table = Elf {
+            is_64: true,
+            is_le: true,
+        }
+        .word(object, 0x28)
+        .unwrap();
+        ELF64_LE.put(object, table + 0x20, 8, count);
+    }
+
+    #[test]
+    fn rejects_section_counts_past_the_object_without_iterating() {
+        for count in [4, 0xffff_ffff, usize::MAX] {
+            let mut object = ELF64_LE.object(STRTAB);
+            set_section_count(&mut object, count);
+            assert!(rename_in_elf(&mut object).is_err(), "count {count}");
+        }
+    }
+
+    #[test]
+    fn rejects_sections_without_a_section_header_table() {
+        let mut object = ELF64_LE.object(STRTAB);
+        ELF64_LE.put(&mut object, 0x28, 8, 0);
+        assert!(rename_in_elf(&mut object).is_err());
+    }
+
+    #[test]
+    fn rejects_section_header_sizes_below_the_elf_layout() {
+        let mut object = ELF64_LE.object(STRTAB);
+        ELF64_LE.put(&mut object, 0x3a, 2, 0);
+        assert!(rename_in_elf(&mut object).is_err());
+    }
+
+    #[test]
+    fn rejects_symbol_tables_that_link_past_the_sections() {
+        let mut object = ELF64_LE.object(STRTAB);
+        let symtab_header = object.len() - 64;
+        ELF64_LE.put(&mut object, symtab_header + 0x28, 4, 3);
+        let error = rename_in_elf(&mut object).unwrap_err();
+        assert!(error.to_string().contains("links to section 3"), "{error}");
+    }
+
+    fn scratch_file(name: &str, content: &[u8]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bundled-symbols-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        fs::write(&path, content).unwrap();
+        path
+    }
+
+    #[test]
+    fn rewrites_an_archive_file_only_when_a_name_changes() {
+        let original = archive(&[member("a.o/", &ELF64_LE.object(STRTAB))]);
+        let renamed = archive(&[member("a.o/", &ELF64_LE.object(RENAMED_STRTAB))]);
+        let untouched = archive(&[member("a.o/", &ELF64_LE.object(b"\0keep_me\0"))]);
+
+        let path = scratch_file("original.a", &original);
+        assert!(rename_in_archive_file(&path).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), renamed);
+        assert!(!rename_in_archive_file(&path).unwrap());
+
+        for (name, content) in [("renamed.a", &renamed), ("untouched.a", &untouched)] {
+            let path = scratch_file(name, content);
+            let mut permissions = fs::metadata(&path).unwrap().permissions();
+            permissions.set_readonly(true);
+            fs::set_permissions(&path, permissions).unwrap();
+            assert!(!rename_in_archive_file(&path).unwrap(), "{name}");
+            assert_eq!(&fs::read(&path).unwrap(), content);
+        }
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }
