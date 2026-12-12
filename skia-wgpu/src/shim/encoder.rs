@@ -15,7 +15,7 @@ use super::device::Device;
 use super::handle::{Handle, get_optional, handles};
 use super::pipeline::{ComputePipeline, RenderPipeline};
 use super::texture::{Texture, TextureView};
-use super::{convert, wgpu};
+use super::{compat, convert, wgpu};
 
 // Each `Option` turns `None` when Finish, End, or Submit consumes the `wgpu` object, while the
 // WebGPU handle lives on until Release.
@@ -44,7 +44,7 @@ pub struct RenderPassEncoder {
 /// that uses the emulation also records into the pass.
 #[derive(Debug)]
 struct ActiveRenderPass {
-    pass: wgpu::RenderPass<'static>,
+    pass: compat::RenderPass,
     /// The emulation of the base vertex, on devices that need it.
     base_vertex: Option<BaseVertexEmulation>,
 }
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn wgpuCommandEncoderBeginRenderPass(
     });
     RenderPassEncoder {
         pass: Mutex::new(Some(ActiveRenderPass {
-            pass,
+            pass: compat::render_pass(pass),
             base_vertex,
         })),
     }
@@ -736,14 +736,14 @@ unsafe fn texture_copy<'a>(c: &sb::WGPUTexelCopyTextureInfo) -> wgpu::TexelCopyT
 }
 
 impl RenderPassEncoder {
-    fn with<R>(&self, f: impl FnOnce(&mut wgpu::RenderPass<'static>) -> R) -> R {
+    fn with<R>(&self, f: impl FnOnce(&mut compat::RenderPass) -> R) -> R {
         self.with_emulation(|pass, _| f(pass))
     }
 
     /// Like [`Self::with`], with the pass's emulation of the base vertex if it has one.
     fn with_emulation<R>(
         &self,
-        f: impl FnOnce(&mut wgpu::RenderPass<'static>, Option<&mut BaseVertexEmulation>) -> R,
+        f: impl FnOnce(&mut compat::RenderPass, Option<&mut BaseVertexEmulation>) -> R,
     ) -> R {
         let mut active = self.pass.lock().unwrap();
         let active = active.as_mut().expect("render pass used after End");

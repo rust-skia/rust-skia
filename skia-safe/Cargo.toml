@@ -70,6 +70,8 @@ graphite = ["skia-bindings/graphite"]
 # version only with a milestone version bump, because applications that use their own `wgpu`
 # dependency break.
 wgpu = ["wgpu-31"]
+# Graphite on an application's `wgpu` 30 device.
+wgpu-30 = ["_wgpu", "skia-wgpu/wgpu-30"]
 # Graphite on an application's `wgpu` 31 device.
 wgpu-31 = ["_wgpu", "skia-wgpu/wgpu-31"]
 # What every `wgpu-NN` feature enables, without selecting a `wgpu` version. Applications enable a

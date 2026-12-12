@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use super::wgpu;
+use super::{compat, wgpu};
 
 /// The byte stride of each vertex buffer slot of a render pipeline whose data advances per vertex.
 /// A slot whose data advances per instance, or that the pipeline does not use, is `None`.
@@ -79,7 +79,7 @@ impl BaseVertexEmulation {
     /// Records Skia's binding and passes it on unchanged.
     pub fn set_vertex_buffer(
         &mut self,
-        pass: &mut wgpu::RenderPass<'static>,
+        pass: &mut compat::RenderPass,
         slot: u32,
         buffer: Option<(&wgpu::Buffer, u64, Option<u64>)>,
     ) {
@@ -105,7 +105,7 @@ impl BaseVertexEmulation {
     /// now. A negative base vertex cannot be emulated, because a buffer cannot be bound before its
     /// start. It is returned unchanged, with all slots at Skia's bindings. Draws without indices
     /// pass 0, which also restores Skia's bindings.
-    pub fn apply(&mut self, pass: &mut wgpu::RenderPass<'static>, base_vertex: i32) -> i32 {
+    pub fn apply(&mut self, pass: &mut compat::RenderPass, base_vertex: i32) -> i32 {
         let (base, draw_base_vertex) = match u64::try_from(base_vertex) {
             Ok(base) => (base, 0),
             Err(_) => (0, base_vertex),

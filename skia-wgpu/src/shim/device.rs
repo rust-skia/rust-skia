@@ -13,7 +13,7 @@ use super::future::block_on;
 use super::future::{Userdata, ready_or_report_late};
 use super::handle::{Handle, handles};
 use super::instance::{self, Instance};
-use super::wgpu;
+use super::{compat, wgpu};
 
 /// Behind a `WGPUDevice`: the application's `wgpu` device and the instance that polls it.
 #[derive(Debug)]
@@ -108,16 +108,17 @@ pub unsafe extern "C" fn wgpuDeviceGetLimits(
 ) -> sb::WGPUStatus {
     let w = unsafe { Device::get(device) }.device.limits();
     let c = unsafe { &mut *limits };
-    // Skia chains the compatibility mode limits, which `wgpu` has as limits of its own.
+    // Skia chains the compatibility mode limits.
+    let stages = compat::stage_storage_limits(&w);
     let mut chain = c.nextInChain;
     while let Some(chained) = unsafe { chain.as_mut() } {
         match chained.sType {
             sb::WGPUSType::WGPUSType_CompatibilityModeLimits => {
                 let compat = unsafe { &mut *(chain as *mut sb::WGPUCompatibilityModeLimits) };
-                compat.maxStorageBuffersInVertexStage = w.max_storage_buffers_in_vertex_stage;
-                compat.maxStorageTexturesInVertexStage = w.max_storage_textures_in_vertex_stage;
-                compat.maxStorageBuffersInFragmentStage = w.max_storage_buffers_in_fragment_stage;
-                compat.maxStorageTexturesInFragmentStage = w.max_storage_textures_in_fragment_stage;
+                compat.maxStorageBuffersInVertexStage = stages.vertex_buffers;
+                compat.maxStorageTexturesInVertexStage = stages.vertex_textures;
+                compat.maxStorageBuffersInFragmentStage = stages.fragment_buffers;
+                compat.maxStorageTexturesInFragmentStage = stages.fragment_textures;
             }
             other => panic!("WGPULimits chains the unsupported extension {other:?}"),
         }
@@ -191,7 +192,9 @@ pub unsafe extern "C" fn wgpuDeviceHasFeature(
             W::TIMESTAMP_QUERY | W::TIMESTAMP_QUERY_INSIDE_ENCODERS
         }
         F::WGPUFeatureName_IndirectFirstInstance => W::INDIRECT_FIRST_INSTANCE,
-        F::WGPUFeatureName_ShaderF16 => W::SHADER_F16,
+        // With this feature, Skia writes `f16` fragment outputs, which some `wgpu` versions reject
+        // (`src/vNN/README.md`).
+        F::WGPUFeatureName_ShaderF16 if compat::ACCEPTS_F16_FRAGMENT_OUTPUTS => W::SHADER_F16,
         F::WGPUFeatureName_RG11B10UfloatRenderable => W::RG11B10UFLOAT_RENDERABLE,
         F::WGPUFeatureName_BGRA8UnormStorage => W::BGRA8UNORM_STORAGE,
         F::WGPUFeatureName_Float32Filterable => W::FLOAT32_FILTERABLE,
@@ -207,7 +210,9 @@ pub unsafe extern "C" fn wgpuDeviceHasFeature(
         // `FEATURES.md` explains why `TransientAttachments`, `Unorm16TextureFormats`,
         // `DawnAllowUndefinedLoadStoreOp`, and `Subgroups` stay unreported although `wgpu` has a
         // counterpart.
-        F::WGPUFeatureName_TextureCompressionBCSliced3D
+        // `ShaderF16` lands here on a `wgpu` version that rejects Skia's `f16` outputs.
+        F::WGPUFeatureName_ShaderF16
+        | F::WGPUFeatureName_TextureCompressionBCSliced3D
         | F::WGPUFeatureName_TextureCompressionASTCSliced3D
         | F::WGPUFeatureName_Subgroups
         | F::WGPUFeatureName_TextureFormatsTier1

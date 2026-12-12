@@ -178,12 +178,12 @@ application that takes its `wgpu` crate from `skia_safe::wgpu` does not name a v
   its own calls. Catching it in the shim would also catch every other panic that the poll's
   callbacks raise, because `wgpu` fires them inside the poll. A device lost after a driver reset,
   a driver update, or, on Linux with NVIDIA's driver, a system suspend, therefore ends the
-  application. It can also hang the application instead. The shim keeps a `wgpu` view of each
-  buffer that Skia has mapped until Skia unmaps it, because Skia holds pointers into the mapping.
-  Since `wgpu` 31, a view blocks the unmap of its buffer, and once a device is lost, a later poll
-  destroys all of its buffers (`release_gpu_resources` in `wgpu-core`), which waits for those
-  views. A recorder of Skia keeps the buffers that it writes to mapped until it snaps its
-  recording, and the device can be polled meanwhile.
+  application. With `wgpu` 31, it can also hang the application. The shim keeps a `wgpu` view of
+  each buffer that Skia has mapped until Skia unmaps it, because Skia holds pointers into the
+  mapping. Since `wgpu` 31, a view blocks the unmap of its buffer, and once a device is lost, a
+  later poll destroys all of its buffers (`release_gpu_resources` in `wgpu-core`), which waits for
+  those views. A recorder of Skia keeps the buffers that it writes to mapped until it snaps its
+  recording, and the device can be polled meanwhile (`skia-wgpu/src/v31/README.md`).
 - The `wgpu` backend is experimental. Until it stabilizes, no prebuilt binaries contain it, so the
   `wgpu` feature builds Skia from source.
 

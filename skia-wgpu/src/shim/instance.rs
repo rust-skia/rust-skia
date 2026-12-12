@@ -67,14 +67,14 @@ impl Instance {
             match self.device.poll(poll_type) {
                 Ok(_) => return Polled::Complete,
                 // `wgpu`'s GL backend gives up a wait after about 2 s, so the wait starts again.
-                // On WebGL, a wait gives up at once, and the work cannot progress while it repeats.
                 Err(wgpu::PollError::Timeout) if !cfg!(target_family = "wasm") => {}
-                Err(wgpu::PollError::Timeout) => return Polled::Incomplete,
-                // The browser's WebGPU cannot wait at all. It completes the work on its own.
-                Err(wgpu::PollError::CantWait) => return Polled::Incomplete,
                 Err(error @ wgpu::PollError::WrongSubmissionIndex(..)) => {
                     panic!("polling the wgpu device failed: {error}")
                 }
+                // On WebGL, a wait gives up at once, and the work cannot progress while it repeats.
+                // The browser's WebGPU cannot wait at all, which `wgpu` 31 reports as `CantWait`.
+                // The arm names no variant, because `wgpu` 30 lacks `CantWait`.
+                Err(_) => return Polled::Incomplete,
             }
         }
     }
