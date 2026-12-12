@@ -4,8 +4,8 @@
 
 Skia Submodule Status: chrome/m159 ([upstream changes][skia-upstream], [our changes][skia-ours]).
 
-[skia-upstream]: https://github.com/rust-skia/skia/compare/m159.0...google:chrome/m159
-[skia-ours]: https://github.com/google/skia/compare/chrome/m159...rust-skia:m159.0
+[skia-upstream]: https://github.com/rust-skia/skia/compare/m159.1...google:chrome/m159
+[skia-ours]: https://github.com/google/skia/compare/chrome/m159...rust-skia:m159.1
 
 ## About
 

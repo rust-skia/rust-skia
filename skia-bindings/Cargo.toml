@@ -33,7 +33,7 @@ doctest = false
 # prefixed with "skia-" it names the unpacked root directory, so keep it short because
 # filesystem path sizes are restricted.
 [package.metadata]
-skia = "m159.0"
+skia = "m159.1"
 # The Dawn revision that Skia's upstream `DEPS` pins for this milestone. The `wgpu` feature
 # generates Skia's WebGPU headers from it (ADR 0003).
 dawn = "72aee74975dac127091ec430b3403af941b2d084"
