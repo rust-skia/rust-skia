@@ -551,7 +551,7 @@ unsafe impl Pixel for [u8; 4] {
     fn matches_color_type(ct: ColorType) -> bool {
         matches!(
             ct,
-            ColorType::RGBA8888 | ColorType::RGB888x | ColorType::BGRA8888
+            ColorType::RGBA8888 | ColorType::RGB888x | ColorType::BGRA8888 | ColorType::BGR888x
         )
     }
 }
@@ -560,7 +560,7 @@ unsafe impl Pixel for (u8, u8, u8, u8) {
     fn matches_color_type(ct: ColorType) -> bool {
         matches!(
             ct,
-            ColorType::RGBA8888 | ColorType::RGB888x | ColorType::BGRA8888
+            ColorType::RGBA8888 | ColorType::RGB888x | ColorType::BGRA8888 | ColorType::BGR888x
         )
     }
 }
