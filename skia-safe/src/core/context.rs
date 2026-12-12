@@ -303,9 +303,9 @@ mod tests {
     #[test]
     fn raster_context_makes_only_cpu_recorders() {
         let context = Context::new_raster(&ContextOptions::default()).unwrap();
-        let recorder = |backend| context.make_recorder(backend).map(|r| r.ty());
-        assert_eq!(recorder(BackendSelection::Automatic), Some(Type::CPU));
-        assert_eq!(recorder(BackendSelection::CPU), Some(Type::CPU));
-        assert_eq!(recorder(BackendSelection::GPU), None);
+        let recorder_type = |backend| context.make_recorder(backend).map(|r| r.ty());
+        assert_eq!(recorder_type(BackendSelection::Automatic), Some(Type::CPU));
+        assert_eq!(recorder_type(BackendSelection::CPU), Some(Type::CPU));
+        assert_eq!(recorder_type(BackendSelection::GPU), None);
     }
 }
