@@ -152,7 +152,7 @@ No prebuilt binaries include FreeType for these platforms, so Skia is built from
 
 ### `rename-bundled-symbols`
 
-On Linux and the other targets that link ELF objects, Skia's archives contain the HarfBuzz and libwebp that Skia builds, under their public names: `hb_*`, `WebP*`, and `VP8*`. If an application also links the system HarfBuzz or libwebp, for example through GTK or Pango, the linker binds some of these calls to Skia's copy and others to the system's, and the application can crash. `rename-bundled-symbols` renames these symbols in all of Skia's archives after they are downloaded or built: `hb_` becomes `hk_`, `WebP` becomes `SkWP`, and `VP8` becomes `SV8`. Skia keeps calling its own copies, and the system libraries keep their names.
+On Linux and the other targets that link ELF objects, Skia's archives contain the HarfBuzz and libwebp that Skia builds, under their public names: `hb_*`, `WebP*`, `VP8*`, and `SharpYuv*`. If an application also links the system HarfBuzz or libwebp, for example through GTK or Pango, the linker binds some of these calls to Skia's copy and others to the system's, and the application can crash. `rename-bundled-symbols` renames these symbols in all of Skia's archives after they are downloaded or built: `hb_` becomes `hk_`, `WebP` becomes `SkWP`, `VP8` becomes `SV8`, and `SharpYuv` becomes `SkShpYuv`. Skia keeps calling its own copies, and the system libraries keep their names.
 
 With this feature, code outside Skia can no longer call the HarfBuzz and libwebp functions that Skia contains, for example a crate that relies on Skia to provide HarfBuzz. On macOS, iOS, Windows, and WebAssembly, and with `SKIA_USE_SYSTEM_LIBRARIES`, this feature has no effect and prints a warning.
 
