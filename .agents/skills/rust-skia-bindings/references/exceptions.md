@@ -186,9 +186,9 @@ that the Rust API does not permit.
 
 ## 10. Panics must not cross the FFI boundary
 
-A Rust panic unwinding into C++ is undefined behaviour, so every Rust callback
-invoked from C++ catches the panic and aborts. Follow the existing pattern rather
-than adding a callback that can panic.
+A Rust panic unwinding into C++ is undefined behaviour. An `extern "C"` callback
+aborts on a panic by itself, and catches it only to hand C++ a value instead, as
+[Callbacks](c-shims.md#callbacks) describes.
 
 ## 11. Unsafe accessors with a real contract
 
