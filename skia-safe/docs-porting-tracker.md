@@ -4,6 +4,18 @@ Persistent tracker of documentation ported from Skia C++ headers into `skia-safe
 
 **Current state:** the dated sections below are ordered newest first. Each `# mXX update` section records the docs ported for one milestone update. The `# m153 doc corpus` section after them is the base they update, verified against the m153 headers on 2026-09-08, and it still applies to every header that no later update changed.
 
+# PaintFilterCanvas (follow-up to PR rust-skia/rust-skia#1404, 2026-12-12, milestone m159)
+
+`utils/paint_filter_canvas.rs`, ported from `include/utils/SkPaintFilterCanvas.h`, which is the same in Skia submodule tags `m158.6` and `m159.1`:
+
+- Module `//!` from the `\class SkPaintFilterCanvas` overview. "base class" is left out, because the Rust type is not subclassed.
+- `PaintFilterCanvas::new()`, from the constructor comment.
+- `PaintFilter::on_filter()`, from `onFilter()`. Its Note keeps the C++ advice to override drawPicture and drawTextBlob, and adds that a `PaintFilter` cannot override them but `Picture::playback()` filters a picture's paints.
+- `getBaseLayerSize()` and `recordingContext()` carry only `//` comments, and `Type` is undocumented and unused, so nothing is ported for them.
+- rust-skia's own docs: the `PaintFilter` trait, `on_draw_annotation()`, `filter()`, and the type's bullet list of which draws reach the filter (checked against `src/utils/SkPaintFilterCanvas.cpp` and `SkCanvas::drawPicture`).
+
+---
+
 # m159 update (2026-11-24)
 
 Milestone m159: crates `0.159.0`, Skia submodule tag `m159.1`. The PR is rust-skia/rust-skia#1389. The docs of the new and changed m159 items:
