@@ -150,6 +150,7 @@ unsafe extern "C" fn on_draw_annotation_trampoline<F: PaintFilter>(
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
 
     use super::{PaintFilter, PaintFilterCanvas};
     use crate::{Color, Data, Paint, PictureRecorder, Rect, Surface, surfaces};
@@ -182,6 +183,21 @@ mod tests {
         }
         assert_eq!(center(&mut surface), Color::RED);
         assert_eq!(calls.get(), 1);
+    }
+
+    #[test]
+    fn dropping_the_canvas_drops_the_filter() {
+        let mut surface = white_surface();
+        let token = Rc::new(());
+        let held_by_filter = Rc::clone(&token);
+        drop(PaintFilterCanvas::new(
+            surface.canvas(),
+            move |_: &mut Paint| {
+                let _ = &held_by_filter;
+                true
+            },
+        ));
+        assert_eq!(Rc::strong_count(&token), 1);
     }
 
     /// Records every annotation it is told about, and draws everything as is.
