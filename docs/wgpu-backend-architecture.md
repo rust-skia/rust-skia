@@ -15,8 +15,8 @@ Terms used below:
 - **Dawn backend**: Skia's Graphite backend for WebGPU. Skia names it after Dawn, Google's C++
   WebGPU implementation, but rust-skia links none of Dawn's implementation.
 - **Dawn headers**: the C header `webgpu.h` and the C++ wrapper `webgpu_cpp.h`, together with the
-  headers that they include. Dawn's generator produces them during source builds with the `wgpu`
-  feature of `skia-bindings`, from the Dawn revision in `[package.metadata].dawn`.
+  headers that they include. Dawn's generator produces them once per milestone, and
+  `skia-bindings` keeps them in `skia-bindings/dawn` (ADR 0003).
 - **Shim**: the `wgpu*` functions of `webgpu.h` that the Dawn backend calls, defined in the crate
   `skia-wgpu` as Rust functions with `#[no_mangle]`. Each of them converts its C arguments and
   calls the `wgpu` crate.
@@ -31,11 +31,11 @@ so a shared library that contains Skia keeps them to itself and binds Skia's cal
 ```mermaid
 flowchart TD
     app["Application"]
-    safe["skia-safe<br/>feature wgpu = wgpu-30"]
-    shim["skia-wgpu<br/>feature wgpu-30<br/>(shim)"]
+    safe["skia-safe<br/>feature wgpu = wgpu-31"]
+    shim["skia-wgpu<br/>feature wgpu-31<br/>(shim)"]
     bindings["skia-bindings<br/>feature wgpu"]
     libskia["libskia-bindings.a<br/>Dawn backend, calls wgpu*<br/>libskia.a: Skia"]
-    wgpu["wgpu 30"]
+    wgpu["wgpu 31"]
 
     app --> safe
     app -->|"directly, or through skia_safe::wgpu"| wgpu
@@ -53,15 +53,16 @@ from `skia_safe::wgpu` gets that version without naming it.
 
 ## Build inputs
 
-The generated Dawn headers feed both the compilation of Skia's Dawn backend and bindgen. Struct
+The checked-in Dawn headers feed both the compilation of Skia's Dawn backend and bindgen. Struct
 layouts, enum values, and function signatures therefore come from one source on both sides of the
-`wgpu*` calls.
+`wgpu*` calls. Only the milestone update runs Dawn's generator, so the dotted arrows are not part
+of a build.
 
 ```mermaid
 flowchart LR
-    dawn["Dawn archive at<br/>[package.metadata].dawn"]
-    generator["Dawn generator"]
-    headers["Generated Dawn headers<br/>webgpu.h, webgpu_cpp.h"]
+    dawn["Dawn archive at the revision<br/>in Skia's upstream DEPS"]
+    generator["Dawn generator<br/>(just dawn-headers)"]
+    headers["Checked-in Dawn headers<br/>skia-bindings/dawn"]
     cc["cc build of skia-bindings<br/>Dawn backend"]
     bindgen["bindgen run of<br/>skia-bindings"]
     lib["libskia-bindings.a<br/>undefined wgpu* symbols"]
@@ -69,7 +70,7 @@ flowchart LR
     shim["skia-wgpu shim<br/>wgpu* definitions"]
     link["Link of the application"]
 
-    dawn --> generator --> headers
+    dawn -.-> generator -. "milestone update" .-> headers
     headers --> cc --> lib
     headers --> bindgen --> rs --> shim
     lib --> link
@@ -91,7 +92,7 @@ sequenceDiagram
     participant Skia as Skia Dawn backend (C++)
     participant Cpp as webgpu_cpp.h (inline)
     participant Shim as skia-wgpu
-    participant Wgpu as wgpu 30
+    participant Wgpu as wgpu 31
 
     Skia->>Cpp: device.CreateBuffer(&desc)
     Cpp->>Shim: wgpuDeviceCreateBuffer(device, &desc)
@@ -139,8 +140,9 @@ texture when it draws the image.
 
 `skia-wgpu` offers a feature `wgpu-NN` for each supported `wgpu` major version. Each feature
 enables the module `vNN`, which binds the name `wgpu` to that version's crate and compiles the one
-shared shim source. Its `compat` module holds the few places where that version's API differs.
-All modules convert from the same generated C types.
+shared shim source. Its `compat` module holds the few places where that version's API differs, and
+where that version deviates from WebGPU in a way that Skia runs into. All modules convert from the
+same generated C types.
 
 ```mermaid
 flowchart TD
@@ -150,26 +152,25 @@ flowchart TD
         c30["compat"]
         w30["wgpu = wgpu30"]
     end
-    subgraph vNN ["module vNN (feature wgpu-NN)"]
-        cNN["compat"]
-        wNN["wgpu = wgpuNN"]
+    subgraph v31 ["module v31 (feature wgpu-31)"]
+        c31["compat"]
+        w31["wgpu = wgpu31"]
     end
     root["skia-wgpu crate root<br/>re-exports the enabled module"]
     exports["wgpu* exports<br/>(one set per build)"]
 
     types --> src
     src --> v30
-    src --> vNN
+    src --> v31
     v30 --> root
-    vNN --> root
+    v31 --> root
     v30 -. "exports, when enabled" .-> exports
-    vNN -. "exports, when enabled" .-> exports
+    v31 -. "exports, when enabled" .-> exports
 ```
 
 A build enables exactly one `wgpu-NN` feature, because each version would export the same `wgpu*`
-symbols. With the second supported version, `skia-wgpu` stops the build with a `compile_error!`
-when more than one is enabled. Its `links` key keeps a second version of `skia-wgpu` out of the
-dependency graph. `skia-safe` forwards
+symbols, so `skia-wgpu` stops the build with a `compile_error!` when more than one is enabled. Its
+`links` key keeps a second version of `skia-wgpu` out of the dependency graph. `skia-safe` forwards
 each `wgpu-NN` feature, and its feature `wgpu` enables the version that the release recommends.
 Every `wgpu-NN` feature of `skia-safe` also enables its hidden feature `_wgpu`, on which all of
 `skia-safe`'s `wgpu` code depends, so that code never names a version.

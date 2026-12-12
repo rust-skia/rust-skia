@@ -114,7 +114,7 @@ impl View {
             .ok_or("the canvas does not support the adapter")?;
         // Skia renders into a texture without an sRGB view, as it does on the native backends.
         let capabilities = surface.get_capabilities(&adapter);
-        if let Some(format) = capabilities.formats.iter().find(|format| !format.is_srgb()) {
+        if let Some(format) = capabilities.formats.iter().find(|f| !f.has_srgb_suffix()) {
             config.format = *format;
         }
         // Skia copies the target for blend modes that read the destination. `wgpu` reports only

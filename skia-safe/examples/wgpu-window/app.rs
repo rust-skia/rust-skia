@@ -89,7 +89,7 @@ impl State {
         // Skia writes sRGB-encoded values into its texture, and the cube shader passes them
         // through. A non-sRGB surface keeps them from being encoded a second time.
         let capabilities = surface.get_capabilities(&adapter);
-        if let Some(format) = capabilities.formats.iter().find(|f| !f.is_srgb()) {
+        if let Some(format) = capabilities.formats.iter().find(|f| !f.has_srgb_suffix()) {
             config.format = *format;
         }
         surface.configure(&device, &config);
@@ -107,6 +107,7 @@ impl State {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let cube = Cube::new(&device, &config, &texture);
         let skia = SkiaLayer::new(&device, &queue, &texture);
@@ -404,6 +405,7 @@ fn depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureVi
             format: DEPTH_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
         .create_view(&wgpu::TextureViewDescriptor::default())
 }

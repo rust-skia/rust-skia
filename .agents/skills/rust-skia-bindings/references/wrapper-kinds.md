@@ -336,8 +336,10 @@ pub use skia_bindings::SkBlendMode as BlendMode;
 variant_name!(BlendMode::ColorBurn);
 ```
 
-The `k` prefix is stripped by bindgen's `enum_variant_name` callback, not in
-`skia-safe`. `*Mask`, `*Flags`, and `*Bits` are constified and wrapped with
+Bindgen's `enum_variant_name` callback renames the variants of an enum, for example by
+stripping their `k` prefix, only when the enum is listed in `ENUM_REWRITES` in
+`skia-bindings/build_support/skia_bindgen.rs`. All other enums keep their C++ variant names,
+such as `SkUnicode_BreakType::kLines`. `skia-safe` renames nothing. `*Mask`, `*Flags`, and `*Bits` are constified and wrapped with
 `bitflags!`; `from_bits_truncate` on the way in, `bits()` on the way out.
 
 Add `impl From<…>` for the unambiguous conversions, including `impl From<T> for

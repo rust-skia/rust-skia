@@ -27,7 +27,8 @@ It passes them on once the pass has a pipeline, and it sets them again after eac
 section "Known issues" describes the case that this workaround does not cover.
 
 **Upstream fix.** gfx-rs/wgpu#9597 makes `wgpu` keep the immediates itself and set them before each
-draw, cut to the size of the pipeline's layout. It is merged, and no release contains it yet.
+draw, cut to the size of the pipeline's layout. It is released in `wgpu` 31.0.0, so `wgpu` 31
+needs no workaround.
 
 **Test.** `skia_renders_on_a_device_with_every_adapter_feature` in `skia-safe/tests/wgpu.rs` draws
 two shapes that need different pipelines in one pass.
@@ -46,8 +47,8 @@ scalar width).
 **Workaround.** `compat::ACCEPTS_F16_FRAGMENT_OUTPUTS` is `false`, so the shim does not report
 `ShaderF16`, and Skia uses 32-bit floats.
 
-**Upstream fix.** gfx-rs/wgpu#9999 compares only the scalar kind. It is merged, and no release
-contains it yet.
+**Upstream fix.** gfx-rs/wgpu#9999 compares only the scalar kind. It is released in `wgpu` 31.0.0,
+so `wgpu` 31 needs no workaround.
 
 **Test.** `skia_renders_on_a_device_with_every_adapter_feature` in `skia-safe/tests/wgpu.rs`
 requests every feature of the adapter.

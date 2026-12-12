@@ -3,11 +3,6 @@
 # Each line names one OSV ID or alias, followed by the reason it is accepted. Remove a line as
 # soon as the pin no longer needs it. The script reports lines that no longer match anything.
 
-CVE-2026-113679 harfbuzz's WebAssembly shaper is not compiled, because Skia's build does not define HAVE_WASM.
-CVE-2026-113680 harfbuzz's WebAssembly shaper is not compiled, because Skia's build does not define HAVE_WASM.
-CVE-2026-124317 expat decodes unknown multi-byte encodings only through an XML_SetUnknownEncodingHandler, and Skia never registers one. Pin expat 2.11.0, which contains the fix, once it is released.
-CVE-2026-128241 The bug is in expat's xmlwf command-line tool, and Skia's build compiles only expat/lib, not xmlwf.
-CVE-2026-134703 The bug is in expat's UTF-16 output conversion, which only XML_UNICODE builds use, and Skia's build does not define XML_UNICODE, so expat converts all input to UTF-8. Pin expat 2.11.0, which contains the fix, once it is released.
 CVE-2026-137951 The bug is in expat's entity value storage for builds with XML_GE=0 and XML_UNICODE, and Skia's build sets XML_GE to 1 and does not define XML_UNICODE.
 CVE-2026-137992 Skia is affected, because SVG input can carry an internal DTD with repeated ATTLIST declarations, but the bug only costs quadratic parsing time. No expat release contains the fix yet. Pin the first release that contains libexpat PR #1537.
 CVE-2026-139881 Skia's SVG parser sets its own hash salt with XML_SetHashSalt, so expat never reads /dev/urandom for it. Skia's Android font manager leaves the salt to expat, but it parses only the system's own font configuration files, which an attacker does not supply.

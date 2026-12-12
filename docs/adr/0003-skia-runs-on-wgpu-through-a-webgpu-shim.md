@@ -50,31 +50,31 @@ compilation and of bindgen, so both sides agree on struct layouts and enum value
 extensions Skia may use is decided at runtime, as the section "Which features the shim reports"
 describes.
 
-Source builds with the `wgpu` feature generate the C header `webgpu.h` and the C++ wrapper
-`webgpu_cpp.h`, together with the headers that they include. The fork removed Dawn from `DEPS` ("rust-skia: Trim
-dependencies"), so `skia-bindings` records the Dawn revision as `[package.metadata].dawn`, next to
-the Skia fork tag. The build downloads GitHub's archive of that revision (about 26 MB), unpacks
-only the generator, `src/dawn/dawn.json`, a few static headers, and the license. The fork's
-`DEPS` does not sync Jinja2 and MarkupSafe either, the Python packages that the generator imports,
-so the build downloads them from Chromium's Gitiles at the revisions in
-`[package.metadata].jinja2` and `[package.metadata].markupsafe`. Offline builds therefore do not
-support the `wgpu` feature. Builds without the `wgpu` feature run none of this, and
-prebuilt binaries already contain everything compiled from the headers. Skia moved its Dawn
-revision at every milestone from m140 to m157, and `dawn.json` changed in each of those intervals
-(1 to 21 commits, per the commit history of the `google/dawn` GitHub mirror). The milestone update
-therefore copies the revision from Skia's upstream `DEPS`, and it reviews the difference between
-the old and the new generated headers, because no checked-in file shows it.
+The C header `webgpu.h` and the C++ wrapper `webgpu_cpp.h`, together with the headers that they
+include, are generated once per milestone and checked in at `skia-bindings/dawn`, with Dawn's
+license. `include/dawn/dawn_version.h` names the Dawn revision they come from. The fork removed
+Dawn from `DEPS` ("rust-skia: Trim dependencies"), so `just dawn-headers <milestone>` takes the
+revisions of Dawn and of Jinja2 and MarkupSafe, the Python packages that the generator imports,
+from Skia's upstream `DEPS` of that milestone. The recipe downloads them, runs Dawn's generator,
+and replaces `skia-bindings/dawn`. The `skia-bindings` crate packages the headers, so builds
+neither download anything nor run Python for Dawn, and offline builds support the `wgpu` feature.
+Skia moved its Dawn revision at every milestone from m140 to m157, and `dawn.json` changed in each
+of those intervals (1 to 21 commits, per the commit history of the `google/dawn` GitHub mirror).
+The milestone update therefore regenerates the headers and reviews their diff in git. That diff stays
+small enough to read in full. From m150 to m159, the lines added and removed in `webgpu.h` and
+`webgpu_cpp.h` per milestone were 297, 716, 279, 601, 88, 126, 26, 5, and 0.
 
-One generated set serves every platform. Dawn's generator selects the items of `dawn.json` by
-API tags (`dawn`, `native`, `emscripten`, `art`), not by operating system, and it generates the
-native headers with the tags `dawn`, `native`, and `deprecated` (`generator/dawn_json_generator.py`
-at Skia's pinned Dawn revision). The only platform differences in the output are preprocessor
-conditions, such as the `_WIN32` export attributes, which the compiler resolves on each target.
-The Rust types that bindgen generates from the headers, however, are specific to each target.
-C enum types are unsigned with Clang and GCC but signed with MSVC, and pointer sizes and the
-alignment of 64-bit fields differ on 32-bit targets. `skia-bindings` already runs bindgen per
-target, so the shim uses the generated types and constants and never assumes an integer
-representation.
+One generated set serves every platform, so one checked-in set serves every build. Dawn's
+generator selects the items of `dawn.json` by API tags (`dawn`, `native`, `emscripten`, `art`),
+not by operating system, and it generates the native headers with the tags `dawn`, `native`, and
+`deprecated` (`generator/dawn_json_generator.py` at Skia's pinned Dawn revision). The only
+platform differences in the output are preprocessor conditions, such as the `_WIN32` export
+attributes, which the compiler resolves on each target. The output of a run on Windows differs
+only in its line endings, because Python writes CRLF there. The Rust types that bindgen generates
+from the headers, however, are specific to each target. C enum types are unsigned with Clang and
+GCC but signed with MSVC, and pointer sizes and the alignment of 64-bit fields differ on 32-bit
+targets. `skia-bindings` already runs bindgen per target, so the shim uses the generated types and
+constants and never assumes an integer representation.
 
 ## Which features the shim reports
 
@@ -98,7 +98,7 @@ a GPU API crate's types (`skia-safe/src/gpu/d3d.rs` re-exports types of the `win
 An application can only hand its device to Skia if both use the same `wgpu` major version, and
 frameworks pin different majors. `skia-wgpu` therefore offers a feature `wgpu-NN` for each
 supported `wgpu` major version. Each feature enables an optional dependency renamed to `wgpuNN`
-(`wgpu30 = { package = "wgpu", version = "30" }`) and the module `vNN`. Inside `vNN`, the name
+(`wgpu31 = { package = "wgpu", version = "31" }`) and the module `vNN`. Inside `vNN`, the name
 `wgpu` refers to that version's crate, and `vNN` compiles the one shim source. The few places
 where two `wgpu` majors differ go into a per-version `compat` module, so the shared source never
 names a version.
@@ -164,19 +164,26 @@ application that takes its `wgpu` crate from `skia_safe::wgpu` does not name a v
   (`DawnQueueManager.cpp`). Nothing in the build checks this, so the milestone update re-reads
   every callback that Skia registers at each tag cut. The poll also waits for the application's
   work on the device. The test
-  `releasing_the_device_frees_a_buffer_with_a_pending_map` in `skia-wgpu` pins this. On WebGL, the poll does not wait at all, so a map whose work is still running stays
-  pending, and its buffers leak.
+  `releasing_the_device_frees_a_buffer_with_a_pending_map` in `skia-wgpu` pins this. On WebGL
+  and on the browser's WebGPU, the poll does not wait at all, so a map whose work is still running
+  stays pending, and its buffers leak.
 - Every blocking poll of the shim, in `wgpuInstanceWaitAny` and when Skia releases its last device
   handle, waits until all submitted work is done. `wgpu`'s GL backend gives up a wait after about
-  2 seconds, so the shim starts the wait again. On WebGL, a wait gives up at once, and
-  `wgpuInstanceWaitAny` returns `WGPUWaitStatus_Error` for futures that cannot complete.
+  2 seconds, so the shim starts the wait again. On WebGL, a wait gives up at once, and `wgpu`'s
+  backend for the browser's WebGPU refuses to wait. In both cases `wgpuInstanceWaitAny` returns
+  `WGPUWaitStatus_Error` for futures that cannot complete.
 - A lost device aborts the process. `wgpu` treats the loss as fatal: its poll panics instead of
   returning an error, and the panic cannot unwind out of the WebGPU function that polls. An
   application that uses `wgpu` directly fails the same way, unless it catches the panic around
   its own calls. Catching it in the shim would also catch every other panic that the poll's
   callbacks raise, because `wgpu` fires them inside the poll. A device lost after a driver reset,
   a driver update, or, on Linux with NVIDIA's driver, a system suspend, therefore ends the
-  application.
+  application. With `wgpu` 31, it can also hang the application. The shim keeps a `wgpu` view of
+  each buffer that Skia has mapped until Skia unmaps it, because Skia holds pointers into the
+  mapping. Since `wgpu` 31, a view blocks the unmap of its buffer, and once a device is lost, a
+  later poll destroys all of its buffers (`release_gpu_resources` in `wgpu-core`), which waits for
+  those views. A recorder of Skia keeps the buffers that it writes to mapped until it snaps its
+  recording, and the device can be polled meanwhile (`skia-wgpu/src/v31/README.md`).
 - The `wgpu` backend is experimental. Until it stabilizes, no prebuilt binaries contain it, so the
   `wgpu` feature builds Skia from source.
 
@@ -202,6 +209,11 @@ application that takes its `wgpu` crate from `skia_safe::wgpu` does not name a v
   `wgpu*` functions would dispatch through it. This needs an operations struct per version and an
   indirection in every function. One version per build is simpler, and the first release supports
   only one version.
+- **Rejected: generate the Dawn headers in every source build with the `wgpu` feature.** The
+  build would download Dawn's archive (about 26 MB) from GitHub and Jinja2 and MarkupSafe from
+  Chromium's Gitiles, which answers CI with HTTP 503 intermittently and failed CI jobs daily.
+  Offline builds could not use the `wgpu` feature, and the headers' change at a milestone update
+  would show only in build directories, not in git.
 - **Rejected: compile Skia's Emscripten code path natively against the standard header.** The
   shim would not need Dawn-only functions, but the fork would carry a patch across the 74
   `__EMSCRIPTEN__` sites.

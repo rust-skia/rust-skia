@@ -191,7 +191,7 @@ pub unsafe extern "C" fn wgpuCommandEncoderBeginRenderPass(
     });
     RenderPassEncoder {
         pass: Mutex::new(Some(ActiveRenderPass {
-            pass: pass.into(),
+            pass: compat::render_pass(pass),
             base_vertex,
         })),
     }

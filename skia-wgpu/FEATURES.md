@@ -8,7 +8,8 @@ This file records the decision for each feature, and the reason behind it.
 
 The table describes the shim apart from any one `wgpu` version. Where a `wgpu` version deviates
 from WebGPU in a way that makes the shim report less, the notes of that version say so, such as
-[`src/v30/README.md`](src/v30/README.md) for `wgpu` 30.
+[`src/v30/README.md`](src/v30/README.md) for `wgpu` 30. `wgpu` 31 has no such deviation
+([`src/v31/README.md`](src/v31/README.md)).
 
 The table lists every feature that Skia's Dawn backend queries at m158, in
 `src/gpu/graphite/dawn/DawnCaps.cpp` and in the format table of `DawnGraphiteUtils.cpp`. A

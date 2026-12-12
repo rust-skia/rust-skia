@@ -2,7 +2,8 @@
 //!
 //! This source is compiled once per supported `wgpu` major version. The parent module binds the
 //! name `wgpu` to that version's crate, so nothing in here names a version. It also provides
-//! `compat`, which makes up for where that version deviates from WebGPU (ADR 0003).
+//! `compat`, which holds the parts of the API that differ between the supported versions, and
+//! makes up for where that version deviates from WebGPU (ADR 0003).
 //!
 //! Each shim function is exported under its C name from `webgpu.h`, such as
 //! `wgpuDeviceCreateBuffer`, so that the linker resolves Skia's calls to it (ADR 0004). A constant

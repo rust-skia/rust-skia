@@ -77,6 +77,10 @@ audit-skia-deps:
 chromium-deps-pins milestone:
     python3 scripts/chromium-deps-pins.py {{ milestone }}
 
+# Generate the Dawn headers of the `wgpu` feature from Skia's upstream DEPS pins for a milestone into skia-bindings/dawn.
+dawn-headers milestone:
+    python3 scripts/dawn-headers.py {{ milestone }}
+
 # Check that every source path the third-party build files list exists in the pinned checkouts.
 check-third-party-sources:
     python3 scripts/check-third-party-sources.py

@@ -197,10 +197,7 @@ pub fn package_version() -> String {
 pub fn get_metadata() -> Vec<(String, String)> {
     use toml::{de, value};
 
-    let cargo_toml = PathBuf::from(
-        env::var("CARGO_MANIFEST_DIR").expect("missing environment variable CARGO_MANIFEST_DIR"),
-    )
-    .join("Cargo.toml");
+    let cargo_toml = package_dir().join("Cargo.toml");
     let str = fs::read_to_string(cargo_toml).expect("Failed to read Cargo.toml");
     let root: value::Table =
         de::from_str::<value::Table>(&str).expect("Failed to parse Cargo.toml");
@@ -216,6 +213,13 @@ pub fn get_metadata() -> Vec<(String, String)> {
         .iter()
         .map(|(a, b)| (a.clone(), b.as_str().unwrap().to_owned()))
         .collect()
+}
+
+/// Returns the directory of the package's `Cargo.toml`.
+pub fn package_dir() -> PathBuf {
+    PathBuf::from(
+        env::var("CARGO_MANIFEST_DIR").expect("missing environment variable CARGO_MANIFEST_DIR"),
+    )
 }
 
 #[test]
