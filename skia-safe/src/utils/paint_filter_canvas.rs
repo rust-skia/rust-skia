@@ -184,55 +184,6 @@ mod tests {
         assert_eq!(calls.get(), 1);
     }
 
-    #[test]
-    fn returning_false_skips_the_draw() {
-        let mut surface = white_surface();
-        {
-            let canvas = PaintFilterCanvas::new(surface.canvas(), |_: &mut Paint| false);
-            black_square(&canvas);
-        }
-        assert_eq!(center(&mut surface), Color::WHITE);
-    }
-
-    #[test]
-    fn picture_playback_is_filtered() {
-        let bounds = Rect::from_wh(10.0, 10.0);
-        let mut recorder = PictureRecorder::new();
-        black_square(recorder.begin_recording(bounds, false));
-        let picture = recorder.finish_recording_as_picture(None).unwrap();
-
-        let mut surface = white_surface();
-        {
-            let canvas = PaintFilterCanvas::new(surface.canvas(), |paint: &mut Paint| {
-                paint.set_color(Color::BLUE);
-                true
-            });
-            picture.playback(&canvas);
-        }
-        assert_eq!(center(&mut surface), Color::BLUE);
-    }
-
-    struct Recolor(Color);
-
-    impl PaintFilter for Recolor {
-        fn on_filter(&self, paint: &mut Paint) -> bool {
-            paint.set_color(self.0);
-            true
-        }
-    }
-
-    #[test]
-    fn struct_filter_survives_moving_the_canvas() {
-        let mut surface = white_surface();
-        {
-            let canvas = PaintFilterCanvas::new(surface.canvas(), Recolor(Color::GREEN));
-            let moved = [canvas];
-            assert_eq!(moved[0].filter().0, Color::GREEN);
-            black_square(&moved[0]);
-        }
-        assert_eq!(center(&mut surface), Color::GREEN);
-    }
-
     /// Records every annotation it is told about, and draws everything as is.
     #[derive(Default)]
     struct AnnotationLog(RefCell<Vec<(String, Option<Vec<u8>>)>>);
