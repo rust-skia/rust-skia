@@ -37,6 +37,7 @@ This PR aligns rust-skia with Skia's `chrome/mXX` branch.
 - [ ] Review `Send` & `Sync` implementations for new wrappers.
 - [ ] Review `Debug` implementation for new wrapper types and functions.
 - [ ] Release date of the matching Chrome version in less than 7 days?  
+    Chrome XX stable date: `YYYY-MM-DD`  
     > Blocks every item below until checked. Check it once `stable_date` from
     > `https://chromiumdash.appspot.com/fetch_milestone_schedule?mstone=XX` is less than
     > 7 days away (release the crates with the PR's merge).
