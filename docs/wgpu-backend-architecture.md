@@ -31,11 +31,11 @@ so a shared library that contains Skia keeps them to itself and binds Skia's cal
 ```mermaid
 flowchart TD
     app["Application"]
-    safe["skia-safe<br/>feature wgpu = wgpu-30"]
-    shim["skia-wgpu<br/>feature wgpu-30<br/>(shim)"]
+    safe["skia-safe<br/>feature wgpu = wgpu-31"]
+    shim["skia-wgpu<br/>feature wgpu-31<br/>(shim)"]
     bindings["skia-bindings<br/>feature wgpu"]
     libskia["libskia-bindings.a<br/>Dawn backend, calls wgpu*<br/>libskia.a: Skia"]
-    wgpu["wgpu 30"]
+    wgpu["wgpu 31"]
 
     app --> safe
     app -->|"directly, or through skia_safe::wgpu"| wgpu
@@ -91,7 +91,7 @@ sequenceDiagram
     participant Skia as Skia Dawn backend (C++)
     participant Cpp as webgpu_cpp.h (inline)
     participant Shim as skia-wgpu
-    participant Wgpu as wgpu 30
+    participant Wgpu as wgpu 31
 
     Skia->>Cpp: device.CreateBuffer(&desc)
     Cpp->>Shim: wgpuDeviceCreateBuffer(device, &desc)
@@ -139,16 +139,17 @@ texture when it draws the image.
 
 `skia-wgpu` offers a feature `wgpu-NN` for each supported `wgpu` major version. Each feature
 enables the module `vNN`, which binds the name `wgpu` to that version's crate and compiles the one
-shared shim source. Its `compat` module holds the few places where that version's API differs.
-All modules convert from the same generated C types.
+shared shim source. Where that version's API differs from the others, or where it deviates from
+WebGPU in a way that Skia runs into, its `compat` module holds the difference. A version that needs
+none, such as `wgpu` 31, has no `compat` module. All modules convert from the same generated C
+types.
 
 ```mermaid
 flowchart TD
     types["Generated C types<br/>(skia-bindings)"]
     src["Shared shim source<br/>shim/mod.rs"]
-    subgraph v30 ["module v30 (feature wgpu-30)"]
-        c30["compat"]
-        w30["wgpu = wgpu30"]
+    subgraph v31 ["module v31 (feature wgpu-31)"]
+        w31["wgpu = wgpu31"]
     end
     subgraph vNN ["module vNN (feature wgpu-NN)"]
         cNN["compat"]
@@ -158,11 +159,11 @@ flowchart TD
     exports["wgpu* exports<br/>(one set per build)"]
 
     types --> src
-    src --> v30
+    src --> v31
     src --> vNN
-    v30 --> root
+    v31 --> root
     vNN --> root
-    v30 -. "exports, when enabled" .-> exports
+    v31 -. "exports, when enabled" .-> exports
     vNN -. "exports, when enabled" .-> exports
 ```
 
@@ -175,5 +176,6 @@ Every `wgpu-NN` feature of `skia-safe` also enables its hidden feature `_wgpu`, 
 `skia-safe`'s `wgpu` code depends, so that code never names a version.
 
 A new Skia milestone changes the generated C types, and the shared source is updated once. A new
-`wgpu` major version adds a feature, a renamed dependency, and a `compat` module. `skia-bindings`
-does not depend on the `wgpu` version, so one prebuilt binary per feature set serves every version.
+`wgpu` major version adds a feature, a renamed dependency, and, where it needs one, a `compat`
+module. `skia-bindings` does not depend on the `wgpu` version, so one prebuilt binary per feature
+set serves every version.
