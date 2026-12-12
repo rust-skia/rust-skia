@@ -24,7 +24,7 @@ pub trait PaintFilter {
     ///
     /// Note: [`PaintFilterCanvas`] calls [`Self::on_filter()`] for top-level/explicit paints only.
     /// To also filter encapsulated paints (e.g. [`crate::Picture`], [`crate::TextBlob`]), C++
-    /// clients may need to override the relevant methods (i.e. drawPicture, drawTextBlob). A
+    /// clients may need to override the relevant methods (i.e. `drawPicture`, `drawTextBlob`). A
     /// [`PaintFilter`] cannot override them, but the paints inside a picture are filtered when it
     /// is played back into the canvas with [`crate::Picture::playback()`].
     ///
@@ -32,7 +32,8 @@ pub trait PaintFilter {
     fn on_filter(&self, paint: &mut Paint) -> bool;
 
     /// Observes an annotation drawn through the canvas with [`Canvas::draw_annotation()`],
-    /// including one replayed from a picture. `value` is the annotation's data, if it has any.
+    /// including one replayed from a picture with [`crate::Picture::playback()`]. `value` is the
+    /// annotation's data, if it has any.
     ///
     /// Annotations are not draws and are not filtered. After this call, the annotation is
     /// forwarded to the target unchanged. Because [`Self::on_filter()`] is not told which
@@ -66,11 +67,13 @@ impl<F: Fn(&mut Paint) -> bool> PaintFilter for F {
 pub struct PaintFilterCanvas<'a, F: PaintFilter + 'a> {
     canvas: ManuallyDrop<OwnedCanvas<'a>>,
     // The native canvas keeps a pointer to the filter, so the filter lives on the heap, where its
-    // address stays the same when the `PaintFilterCanvas` moves. It is held through a raw pointer
-    // instead of a `Box`, because moving a `Box` asserts unique access to its contents, which would
-    // invalidate the pointer the native canvas holds.
+    // address stays the same when the `PaintFilterCanvas` moves. A `Box` would invalidate that
+    // pointer, because moving a `Box` asserts unique access to its contents.
     filter: ptr::NonNull<F>,
 }
+
+// `PaintFilterCanvas` is neither `Send` nor `Sync`, because it borrows the target `Canvas`, which
+// is not `Sync`, and holds a filter that is not required to be either.
 
 impl<'a, F: PaintFilter + 'a> PaintFilterCanvas<'a, F> {
     /// The new [`PaintFilterCanvas`] is configured for forwarding to the specified canvas. Also
