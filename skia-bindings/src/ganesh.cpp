@@ -181,7 +181,10 @@ extern "C" GrYUVABackendTextures* C_GrYUVABackendTextures_new(
     for (int i = 0; i < SkYUVAInfo::kMaxPlanes; ++i) {
         textures[i] = *backend_textures[i];
     }
-    return new GrYUVABackendTextures(yuvaInfo, textures, textureOrigin);
+    return new GrYUVABackendTextures(
+        yuvaInfo,
+        SkSpan<const GrBackendTexture, SkYUVAInfo::kMaxPlanes>(textures, SkYUVAInfo::kMaxPlanes),
+        textureOrigin);
 }
 
 extern "C" void C_GrYUVABackendTextures_delete(GrYUVABackendTextures* self) {
