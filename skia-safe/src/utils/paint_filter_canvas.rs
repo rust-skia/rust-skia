@@ -8,7 +8,8 @@ use std::ptr;
 
 use skia_bindings::{self as sb, SkData, SkPaint, SkRect};
 
-use crate::{Canvas, Data, OwnedCanvas, Paint, Rect, prelude::NativeTransmutable};
+use crate::prelude::*;
+use crate::{Canvas, Data, OwnedCanvas, Paint, Rect};
 
 /// Filters the paint of each draw made through a [`PaintFilterCanvas`], and observes the
 /// annotations drawn through it.
