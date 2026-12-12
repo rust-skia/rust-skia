@@ -4,6 +4,18 @@ Persistent tracker of documentation ported from Skia C++ headers into `skia-safe
 
 **Current state:** the dated sections below are ordered newest first. Each `# mXX update` section records the docs ported for one milestone update. The `# m153 doc corpus` section after them is the base they update, verified against the m153 headers on 2026-09-08, and it still applies to every header that no later update changed.
 
+# m160 update (2026-12-12)
+
+Milestone m160: crates `0.160.0`, Skia submodule tag `m160.0`. The docs of the new and changed m160 items:
+
+- `ColorType::BGR888x`, from the comment on `kBGR_888x_SkColorType` in `include/core/SkColorType.h`, with `kRGB_888x` as a link to `ColorType::RGB888x`.
+- `ContextOptions::enable_runtime_opts()` and `set_enable_runtime_opts()`, from `fEnableRuntimeOpts` in `include/core/SkContextOptions.h`. The C++ name `SkOpts` is left out, because it names a Skia-internal table. The sentence that `true` is the default is rust-skia's own, as for `thread_safe_shared_resources()`.
+- `ganesh::ContextOptions::allow_discardable_msaa_on_imagination`, from `fAllowDiscardableMSAAOnImagination` in `include/gpu/ganesh/GrContextOptions.h`.
+- `graphite::Context::oomed()`, from `oomed()` in `include/gpu/graphite/Context.h`.
+- `ZeroInitialized`, `codec::Options::prior_frame`, and `Codec::incremental_decode()`, whose docs changed in `include/codec/SkCodec.h`. `incremental_decode()` now returns the row count on `Result::ErrorInInput` as well, because Skia always sets it there.
+
+---
+
 # m159 update (2026-11-24)
 
 Milestone m159: crates `0.159.0`, Skia submodule tag `m159.1`. The PR is rust-skia/rust-skia#1389. The docs of the new and changed m159 items:
