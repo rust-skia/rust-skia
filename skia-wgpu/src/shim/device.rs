@@ -287,6 +287,7 @@ pub unsafe extern "C" fn wgpuDeviceHasFeature(
         | F::WGPUFeatureName_DawnAllowUndefinedLoadStoreOp
         | F::WGPUFeatureName_BufferMapWriteExtendedUsages
         | F::WGPUFeatureName_SharedBufferMemoryHostPointer
+        | F::WGPUFeatureName_SharedTextureMemoryDXGIY410
         | F::WGPUFeatureName_Force32 => {
             return convert::c_bool(false);
         }

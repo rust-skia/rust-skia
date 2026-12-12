@@ -415,6 +415,7 @@ enum class FeatureName : uint32_t {
     DawnAllowUndefinedLoadStoreOp = WGPUFeatureName_DawnAllowUndefinedLoadStoreOp,
     BufferMapWriteExtendedUsages = WGPUFeatureName_BufferMapWriteExtendedUsages,
     SharedBufferMemoryHostPointer = WGPUFeatureName_SharedBufferMemoryHostPointer,
+    SharedTextureMemoryDXGIY410 = WGPUFeatureName_SharedTextureMemoryDXGIY410,
 };
 static_assert(sizeof(FeatureName) == sizeof(WGPUFeatureName), "sizeof mismatch for FeatureName");
 static_assert(alignof(FeatureName) == alignof(WGPUFeatureName), "alignof mismatch for FeatureName");
@@ -564,6 +565,13 @@ enum class RequestDeviceStatus : uint32_t {
 };
 static_assert(sizeof(RequestDeviceStatus) == sizeof(WGPURequestDeviceStatus), "sizeof mismatch for RequestDeviceStatus");
 static_assert(alignof(RequestDeviceStatus) == alignof(WGPURequestDeviceStatus), "alignof mismatch for RequestDeviceStatus");
+
+enum class ResourceTableUsage : uint32_t {
+    None = WGPUResourceTableUsage_None,
+    ReadOnly = WGPUResourceTableUsage_ReadOnly,
+};
+static_assert(sizeof(ResourceTableUsage) == sizeof(WGPUResourceTableUsage), "sizeof mismatch for ResourceTableUsage");
+static_assert(alignof(ResourceTableUsage) == alignof(WGPUResourceTableUsage), "alignof mismatch for ResourceTableUsage");
 
 enum class SamplerBindingType : uint32_t {
     BindingNotUsed = WGPUSamplerBindingType_BindingNotUsed,
@@ -738,6 +746,9 @@ enum class SubgroupMatrixComponentType : uint32_t {
     I32 = WGPUSubgroupMatrixComponentType_I32,
     U8 = WGPUSubgroupMatrixComponentType_U8,
     I8 = WGPUSubgroupMatrixComponentType_I8,
+    Bf16 = WGPUSubgroupMatrixComponentType_Bf16,
+    F8_e4m3 = WGPUSubgroupMatrixComponentType_F8_e4m3,
+    F8_e5m2 = WGPUSubgroupMatrixComponentType_F8_e5m2,
 };
 static_assert(sizeof(SubgroupMatrixComponentType) == sizeof(WGPUSubgroupMatrixComponentType), "sizeof mismatch for SubgroupMatrixComponentType");
 static_assert(alignof(SubgroupMatrixComponentType) == alignof(WGPUSubgroupMatrixComponentType), "alignof mismatch for SubgroupMatrixComponentType");
@@ -1015,6 +1026,7 @@ enum class WGSLLanguageFeatureName : uint32_t {
     TexelBuffers = WGPUWGSLLanguageFeatureName_TexelBuffers,
     ChromiumPrint = WGPUWGSLLanguageFeatureName_ChromiumPrint,
     MultisampledArrayTextures = WGPUWGSLLanguageFeatureName_MultisampledArrayTextures,
+    UnrestrictedAliasing = WGPUWGSLLanguageFeatureName_UnrestrictedAliasing,
 };
 static_assert(sizeof(WGSLLanguageFeatureName) == sizeof(WGPUWGSLLanguageFeatureName), "sizeof mismatch for WGSLLanguageFeatureName");
 static_assert(alignof(WGSLLanguageFeatureName) == alignof(WGPUWGSLLanguageFeatureName), "alignof mismatch for WGSLLanguageFeatureName");
@@ -1395,6 +1407,7 @@ struct TexelCopyBufferLayout;
 struct TextureBindingLayout;
 struct TextureBindingViewDimension;
 struct TextureComponentSwizzle;
+struct UsageBindingResource;
 struct VertexAttribute;
 struct YCbCrVkDescriptor;
 struct AdapterPropertiesMemoryHeaps;
@@ -1723,6 +1736,7 @@ class CommandEncoder : public ObjectBase<CommandEncoder, WGPUCommandEncoder> {
     inline void PushDebugGroup(StringView groupLabel) const;
     inline void ResolveQuerySet(QuerySet const& querySet, uint32_t firstQuery, uint32_t queryCount, Buffer const& destination, uint64_t destinationOffset) const;
     inline void SetLabel(StringView label) const;
+    inline void SetResourceUsage(ResourceTable const& table, UsageBindingResource const * resource, ResourceTableUsage usage) const;
     inline void WriteBuffer(Buffer const& buffer, uint64_t bufferOffset, void const * data, size_t size) const;
     inline void WriteTimestamp(QuerySet const& querySet, uint32_t queryIndex) const;
 
@@ -1948,6 +1962,7 @@ class ResourceTable : public ObjectBase<ResourceTable, WGPUResourceTable> {
     inline uint32_t Insert(BindingResource const * resource) const;
     inline Status Remove(uint32_t slot) const;
     inline void SetLabel(StringView label) const;
+    inline void SetResourceUsage(UsageBindingResource const * resource, ResourceTableUsage usage) const;
     inline Status Update(uint32_t slot, BindingResource const * resource) const;
 
 
@@ -2132,6 +2147,7 @@ class ComputePassEncoder : public ObjectBase<ComputePassEncoder, WGPUComputePass
     inline void SetLabel(StringView label) const;
     inline void SetPipeline(ComputePipeline const& pipeline) const;
     inline void SetResourceTable(ResourceTable const& table = nullptr) const;
+    inline void SetResourceUsage(ResourceTable const& table, UsageBindingResource const * resource, ResourceTableUsage usage) const;
     inline void WriteTimestamp(QuerySet const& querySet, uint32_t queryIndex) const;
 
 
@@ -3699,6 +3715,15 @@ struct TextureComponentSwizzle {
     ComponentSwizzle g = ComponentSwizzle::Undefined;
     ComponentSwizzle b = ComponentSwizzle::Undefined;
     ComponentSwizzle a = ComponentSwizzle::Undefined;
+};
+
+struct UsageBindingResource {
+    // NOLINTNEXTLINE(google-explicit-constructor)
+    inline operator const WGPUUsageBindingResource&() const noexcept;
+
+    ChainedStruct const * nextInChain = nullptr;
+    Buffer buffer = nullptr;
+    Texture texture = nullptr;
 };
 
 struct VertexAttribute {
@@ -7537,6 +7562,21 @@ static_assert(offsetof(TextureComponentSwizzle, b) == offsetof(WGPUTextureCompon
 static_assert(offsetof(TextureComponentSwizzle, a) == offsetof(WGPUTextureComponentSwizzle, a),
         "offsetof mismatch for TextureComponentSwizzle::a");
 
+// UsageBindingResource implementation
+
+UsageBindingResource::operator const WGPUUsageBindingResource&() const noexcept {
+    return *reinterpret_cast<const WGPUUsageBindingResource*>(this);
+}
+
+static_assert(sizeof(UsageBindingResource) == sizeof(WGPUUsageBindingResource), "sizeof mismatch for UsageBindingResource");
+static_assert(alignof(UsageBindingResource) == alignof(WGPUUsageBindingResource), "alignof mismatch for UsageBindingResource");
+static_assert(offsetof(UsageBindingResource, nextInChain) == offsetof(WGPUUsageBindingResource, nextInChain),
+        "offsetof mismatch for UsageBindingResource::nextInChain");
+static_assert(offsetof(UsageBindingResource, buffer) == offsetof(WGPUUsageBindingResource, buffer),
+        "offsetof mismatch for UsageBindingResource::buffer");
+static_assert(offsetof(UsageBindingResource, texture) == offsetof(WGPUUsageBindingResource, texture),
+        "offsetof mismatch for UsageBindingResource::texture");
+
 // VertexAttribute implementation
 
 VertexAttribute::operator const WGPUVertexAttribute&() const noexcept {
@@ -9350,6 +9390,9 @@ void CommandEncoder::ResolveQuerySet(QuerySet const& querySet, uint32_t firstQue
 void CommandEncoder::SetLabel(StringView label) const {
     wgpuCommandEncoderSetLabel(Get(), *reinterpret_cast<WGPUStringView const*>(&label));
 }
+void CommandEncoder::SetResourceUsage(ResourceTable const& table, UsageBindingResource const * resource, ResourceTableUsage usage) const {
+    wgpuCommandEncoderSetResourceUsage(Get(), table.Get(), reinterpret_cast<WGPUUsageBindingResource const *>(resource), static_cast<WGPUResourceTableUsage>(usage));
+}
 void CommandEncoder::WriteBuffer(Buffer const& buffer, uint64_t bufferOffset, void const * data, size_t size) const {
     wgpuCommandEncoderWriteBuffer(Get(), buffer.Get(), bufferOffset, reinterpret_cast<void const *>(data), size);
 }
@@ -9879,6 +9922,9 @@ Status ResourceTable::Remove(uint32_t slot) const {
 void ResourceTable::SetLabel(StringView label) const {
     wgpuResourceTableSetLabel(Get(), *reinterpret_cast<WGPUStringView const*>(&label));
 }
+void ResourceTable::SetResourceUsage(UsageBindingResource const * resource, ResourceTableUsage usage) const {
+    wgpuResourceTableSetResourceUsage(Get(), reinterpret_cast<WGPUUsageBindingResource const *>(resource), static_cast<WGPUResourceTableUsage>(usage));
+}
 Status ResourceTable::Update(uint32_t slot, BindingResource const * resource) const {
     auto result = wgpuResourceTableUpdate(Get(), slot, reinterpret_cast<WGPUBindingResource const *>(resource));
     return static_cast<Status>(result);
@@ -10243,6 +10289,9 @@ void ComputePassEncoder::SetPipeline(ComputePipeline const& pipeline) const {
 }
 void ComputePassEncoder::SetResourceTable(ResourceTable const& table) const {
     wgpuComputePassEncoderSetResourceTable(Get(), table.Get());
+}
+void ComputePassEncoder::SetResourceUsage(ResourceTable const& table, UsageBindingResource const * resource, ResourceTableUsage usage) const {
+    wgpuComputePassEncoderSetResourceUsage(Get(), table.Get(), reinterpret_cast<WGPUUsageBindingResource const *>(resource), static_cast<WGPUResourceTableUsage>(usage));
 }
 void ComputePassEncoder::WriteTimestamp(QuerySet const& querySet, uint32_t queryIndex) const {
     wgpuComputePassEncoderWriteTimestamp(Get(), querySet.Get(), queryIndex);
