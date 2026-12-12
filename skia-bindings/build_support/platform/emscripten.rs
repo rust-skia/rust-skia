@@ -23,7 +23,7 @@ impl PlatformDetails for Emscripten {
 
         builder
             .arg("skia_gl_standard", quote("webgl"))
-            .arg("skia_use_webgl", yes_if(features.ganesh()))
+            .arg("skia_use_webgl", yes_if(features[feature::GL]))
             .arg("target_cpu", quote("wasm"));
 
         // `skia_emsdk_dir` is deliberately not set. Skia's wasm toolchain and `config("wasm")`

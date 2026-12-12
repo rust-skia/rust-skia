@@ -18,6 +18,9 @@
   backend calls, implemented on `wgpu` (the shim), one module per supported `wgpu` major version
   behind the feature `wgpu-NN` (see `docs/adr/0003-skia-runs-on-wgpu-through-a-webgpu-shim.md`).
   `skia-safe` uses it behind the same features.
+- `wasm-wgpu-example/` - A gallery that draws with Graphite on WebGPU and WebGL2 and with Skia on
+  the CPU, built for `wasm32-unknown-unknown` by `just wasm-example`. Its README's "Checking the
+  Page" says how to check it in a browser.
 - `skia-org/` - Ports of the fiddles on skia.org, rendered per driver. `skia-org/README.md` maps
   each skia.org page to its module and records how to fetch and port a fiddle.
 - `scripts/` - Scripts behind the `justfile` recipes. Run them through `just`, which starts them

@@ -23,6 +23,7 @@ pub mod linux;
 pub mod macos;
 mod ohos;
 pub mod visionos;
+pub mod wasm32_unknown_unknown;
 mod windows;
 
 /// Returns the list of redundant features for the given platform.
@@ -64,6 +65,16 @@ pub fn builds_freetype_alongside_native(target: &Target, features: &Features) ->
         && features[feature::FREETYPE_ALONGSIDE_NATIVE]
 }
 
+/// Runs the target platform's preparations for the build script. Call it once, before anything
+/// loads libclang, because a platform may select the libclang that bindgen uses, and before the
+/// build script starts any thread, because a platform may set environment variables.
+pub fn prepare_build(target: &Target, features: &Features) {
+    // `src/wasm_libc.rs` is compiled under this configuration name. rustc checks the name on
+    // every target, so every target declares it.
+    println!("cargo:rustc-check-cfg=cfg(skia_wasm_libc)");
+    details(target).prepare_build(features);
+}
+
 pub fn gn_args(config: &BuildConfiguration, mut builder: GnArgsBuilder) -> Vec<(String, String)> {
     details(&config.target).gn_args(config, &mut builder);
     builder.into_gn_args()
@@ -74,12 +85,20 @@ pub struct BindgenAndCCArgs {
     pub shared_args: Vec<String>,
     pub bindgen_only_args: Vec<String>,
     pub target_override: Option<String>,
+    /// See [`BindgenArgsBuilder::skip_include_path_detection`].
+    pub detect_include_paths: bool,
 }
 
 pub fn bindgen_and_cc_args(target: &Target, sysroot: Option<&str>) -> BindgenAndCCArgs {
     let mut builder = BindgenArgsBuilder::new(sysroot);
     details(target).bindgen_args(target, &mut builder);
     builder.into_bindgen_and_cc_args()
+}
+
+/// Lets the target platform choose the compiler of the bindings, or add flags that only the
+/// compiler needs and bindgen does not.
+pub fn configure_cc(target: &Target, cc_build: &mut cc::Build) {
+    details(target).configure_cc(cc_build);
 }
 
 pub fn link_libraries(features: &Features, target: &Target) -> Vec<String> {
@@ -126,8 +145,17 @@ pub trait PlatformDetails {
         None
     }
 
+    /// Prepares the build script for the platform, for example by checking `features`, linking a
+    /// runtime, or setting environment variables that later steps read. Runs once, before Skia is
+    /// built or bound, and before the build script starts any thread.
+    fn prepare_build(&self, _features: &Features) {}
+
     fn gn_args(&self, config: &BuildConfiguration, builder: &mut GnArgsBuilder);
     fn bindgen_args(&self, _target: &Target, _builder: &mut BindgenArgsBuilder) {}
+
+    /// Configures the `cc` build of the bindings beyond the arguments that it shares with bindgen.
+    fn configure_cc(&self, _cc_build: &mut cc::Build) {}
+
     fn link_libraries(&self, features: &Features) -> Vec<String>;
     fn filter_platform_features(
         &self,
@@ -152,6 +180,7 @@ fn details(target: &Target) -> &dyn PlatformDetails {
     let host = cargo::host();
     match target.as_strs() {
         ("wasm32", "unknown", "emscripten", _) => &emscripten::Emscripten,
+        ("wasm32", "unknown", "unknown", _) => &wasm32_unknown_unknown::Wasm32UnknownUnknown,
         (_, "linux", "android", _) | (_, "linux", "androideabi", _) => &android::Android,
         (_, "apple", "darwin", _) => &macos::MacOs,
         (_, "apple", "ios", _) => &ios::Ios,
@@ -268,6 +297,7 @@ pub struct BindgenArgsBuilder {
     shared_args: Vec<String>,
     bindgen_only_args: Vec<String>,
     target_override: Option<String>,
+    detect_include_paths: bool,
 }
 
 impl BindgenArgsBuilder {
@@ -278,6 +308,7 @@ impl BindgenArgsBuilder {
             shared_args: Vec::new(),
             bindgen_only_args: Vec::new(),
             target_override: None,
+            detect_include_paths: true,
         }
     }
 
@@ -325,11 +356,17 @@ impl BindgenArgsBuilder {
             shared_args: self.shared_args,
             bindgen_only_args: self.bindgen_only_args,
             target_override: self.target_override,
+            detect_include_paths: self.detect_include_paths,
         }
     }
 
     pub fn override_target(&mut self, target: &str) {
         self.target_override = Some(target.to_owned());
+    }
+
+    /// Keeps bindgen from adding the include directories of the `clang` executable it finds.
+    pub fn skip_include_path_detection(&mut self) {
+        self.detect_include_paths = false;
     }
 }
 

@@ -11,12 +11,19 @@ pub mod context_factory {
     //! Factory functions to create a Graphite [`Context`] on a `wgpu` device.
 
     use super::{Context, ContextOptions, dawn, wgpu};
+    use crate::prelude::NativeAccessMut;
 
     /// Creates a Graphite context that renders with `device` and submits to `queue`.
     ///
     /// Skia submits its work to the same queue as the application, so a texture that Skia draws
     /// into is ready for every command the application submits after the Graphite submission.
     /// Returns `None` if Skia cannot use the device.
+    ///
+    /// On `wgpu`'s GL backend without `options`, the context does not multisample internally.
+    /// Graphite's Dawn backend resolves multisampled textures by sampling them, which OpenGL ES 3.0
+    /// and WebGL2 cannot do: they have no multisampled textures, only multisampled renderbuffers.
+    /// Graphite then renders paths from a coverage mask atlas instead. `options` given for a GL
+    /// device must set `fInternalMultisampleCount` to 1 themselves.
     pub fn make_wgpu<'a>(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -24,8 +31,22 @@ pub mod context_factory {
     ) -> Option<Context> {
         let handles = skia_wgpu::BackendHandles::new(device, queue);
         // The context takes its own references to the handles, so they can go after creation.
-        let backend_context = unsafe {
+        let mut backend_context = unsafe {
             dawn::BackendContext::new(handles.instance(), handles.device(), handles.queue())
+        };
+        // The browser's event loop cannot run while Skia waits.
+        if cfg!(all(target_family = "wasm", target_os = "unknown")) {
+            backend_context.set_non_yielding();
+        }
+        let mut gl_options = None;
+        let options = match options.into() {
+            None if device.adapter_info().backend == wgpu::Backend::Gl => {
+                let gl_options = gl_options.insert(ContextOptions::new());
+                gl_options.native_mut().fInternalMultisampleCount =
+                    skia_bindings::skgpu_graphite_SampleCount::k1;
+                Some(&*gl_options)
+            }
+            options => options,
         };
         dawn::context_factory::make_dawn(&backend_context, options)
     }

@@ -8,6 +8,7 @@ use std::sync::Mutex;
 
 use skia_bindings as sb;
 
+use super::base_vertex::{self, BaseVertexEmulation};
 use super::binding::BindGroup;
 use super::buffer::Buffer;
 use super::device::Device;
@@ -23,6 +24,8 @@ use super::{compat, convert, wgpu};
 #[derive(Debug)]
 pub struct CommandEncoder {
     encoder: Mutex<Option<wgpu::CommandEncoder>>,
+    /// Whether its render passes emulate the base vertex (see `base_vertex`).
+    emulates_base_vertex: bool,
 }
 
 /// Behind a `WGPUCommandBuffer`: the command buffer until `wgpuQueueSubmit` takes it.
@@ -34,7 +37,16 @@ pub struct CommandBuffer {
 /// Behind a `WGPURenderPassEncoder`: the pass until `wgpuRenderPassEncoderEnd` ends it.
 #[derive(Debug)]
 pub struct RenderPassEncoder {
-    pass: Mutex<Option<compat::RenderPass>>,
+    pass: Mutex<Option<ActiveRenderPass>>,
+}
+
+/// A render pass that has not ended. The emulation shares the pass's lock, because every command
+/// that uses the emulation also records into the pass.
+#[derive(Debug)]
+struct ActiveRenderPass {
+    pass: compat::RenderPass,
+    /// The emulation of the base vertex, on devices that need it.
+    base_vertex: Option<BaseVertexEmulation>,
 }
 
 /// Behind a `WGPUComputePassEncoder`: the pass until `wgpuComputePassEncoderEnd` ends it.
@@ -93,6 +105,7 @@ pub unsafe extern "C" fn wgpuDeviceCreateCommandEncoder(
         .create_command_encoder(&wgpu::CommandEncoderDescriptor { label });
     CommandEncoder {
         encoder: Mutex::new(Some(encoder)),
+        emulates_base_vertex: base_vertex::is_needed(device.backend),
     }
     .into_handle()
 }
@@ -160,7 +173,11 @@ pub unsafe extern "C" fn wgpuCommandEncoderBeginRenderPass(
     });
     let occlusion_query_set =
         unsafe { get_optional::<QuerySet, _>(d.occlusionQuerySet) }.map(|q| &q.set);
-    let pass = unsafe { CommandEncoder::get(encoder) }.with(|encoder| {
+    let encoder = unsafe { CommandEncoder::get(encoder) };
+    let base_vertex = encoder
+        .emulates_base_vertex
+        .then(BaseVertexEmulation::default);
+    let pass = encoder.with(|encoder| {
         encoder
             .begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: unsafe { convert::label(d.label) },
@@ -173,7 +190,10 @@ pub unsafe extern "C" fn wgpuCommandEncoderBeginRenderPass(
             .forget_lifetime()
     });
     RenderPassEncoder {
-        pass: Mutex::new(Some(pass.into())),
+        pass: Mutex::new(Some(ActiveRenderPass {
+            pass: pass.into(),
+            base_vertex,
+        })),
     }
     .into_handle()
 }
@@ -353,8 +373,13 @@ pub unsafe extern "C" fn wgpuRenderPassEncoderSetPipeline(
     pass: sb::WGPURenderPassEncoder,
     pipeline: sb::WGPURenderPipeline,
 ) {
-    let pipeline = &unsafe { RenderPipeline::get(pipeline) }.pipeline;
-    unsafe { RenderPassEncoder::get(pass) }.with(|pass| pass.set_pipeline(pipeline));
+    let pipeline = unsafe { RenderPipeline::get(pipeline) };
+    unsafe { RenderPassEncoder::get(pass) }.with_emulation(|pass, emulation| {
+        pass.set_pipeline(&pipeline.pipeline);
+        if let Some(emulation) = emulation {
+            emulation.set_pipeline(pipeline.vertex_strides.clone());
+        }
+    });
 }
 const _: sb::WGPUProcRenderPassEncoderSetPipeline = Some(wgpuRenderPassEncoderSetPipeline);
 
@@ -382,8 +407,13 @@ pub unsafe extern "C" fn wgpuRenderPassEncoderSetVertexBuffer(
     size: u64,
 ) {
     let buffer = unsafe { get_optional::<Buffer, _>(buffer) };
-    unsafe { RenderPassEncoder::get(pass) }.with(|pass| {
-        pass.set_vertex_buffer(slot, buffer.map(|b| buffer_slice(&b.buffer, offset, size)))
+    unsafe { RenderPassEncoder::get(pass) }.with_emulation(|pass, emulation| match emulation {
+        Some(emulation) => emulation.set_vertex_buffer(
+            pass,
+            slot,
+            buffer.map(|b| (&b.buffer, offset, convert::size(size))),
+        ),
+        None => pass.set_vertex_buffer(slot, buffer.map(|b| buffer_slice(&b.buffer, offset, size))),
     });
 }
 const _: sb::WGPUProcRenderPassEncoderSetVertexBuffer = Some(wgpuRenderPassEncoderSetVertexBuffer);
@@ -461,7 +491,10 @@ pub unsafe extern "C" fn wgpuRenderPassEncoderDraw(
     first_vertex: u32,
     first_instance: u32,
 ) {
-    unsafe { RenderPassEncoder::get(pass) }.with(|pass| {
+    unsafe { RenderPassEncoder::get(pass) }.with_emulation(|pass, emulation| {
+        if let Some(emulation) = emulation {
+            emulation.apply(pass, 0);
+        }
         pass.draw(
             first_vertex..first_vertex + vertex_count,
             first_instance..first_instance + instance_count,
@@ -479,7 +512,11 @@ pub unsafe extern "C" fn wgpuRenderPassEncoderDrawIndexed(
     base_vertex: i32,
     first_instance: u32,
 ) {
-    unsafe { RenderPassEncoder::get(pass) }.with(|pass| {
+    unsafe { RenderPassEncoder::get(pass) }.with_emulation(|pass, emulation| {
+        let base_vertex = match emulation {
+            Some(emulation) => emulation.apply(pass, base_vertex),
+            None => base_vertex,
+        };
         pass.draw_indexed(
             first_index..first_index + index_count,
             base_vertex,
@@ -496,8 +533,13 @@ pub unsafe extern "C" fn wgpuRenderPassEncoderDrawIndirect(
     indirect_offset: u64,
 ) {
     let buffer = &unsafe { Buffer::get(indirect_buffer) }.buffer;
-    unsafe { RenderPassEncoder::get(pass) }
-        .with(|pass| pass.draw_indirect(buffer, indirect_offset));
+    // An indirect draw's base vertex is in the buffer, out of the emulation's reach.
+    unsafe { RenderPassEncoder::get(pass) }.with_emulation(|pass, emulation| {
+        if let Some(emulation) = emulation {
+            emulation.apply(pass, 0);
+        }
+        pass.draw_indirect(buffer, indirect_offset)
+    });
 }
 const _: sb::WGPUProcRenderPassEncoderDrawIndirect = Some(wgpuRenderPassEncoderDrawIndirect);
 
@@ -508,8 +550,12 @@ pub unsafe extern "C" fn wgpuRenderPassEncoderDrawIndexedIndirect(
     indirect_offset: u64,
 ) {
     let buffer = &unsafe { Buffer::get(indirect_buffer) }.buffer;
-    unsafe { RenderPassEncoder::get(pass) }
-        .with(|pass| pass.draw_indexed_indirect(buffer, indirect_offset));
+    unsafe { RenderPassEncoder::get(pass) }.with_emulation(|pass, emulation| {
+        if let Some(emulation) = emulation {
+            emulation.apply(pass, 0);
+        }
+        pass.draw_indexed_indirect(buffer, indirect_offset)
+    });
 }
 const _: sb::WGPUProcRenderPassEncoderDrawIndexedIndirect =
     Some(wgpuRenderPassEncoderDrawIndexedIndirect);
@@ -691,8 +737,17 @@ unsafe fn texture_copy<'a>(c: &sb::WGPUTexelCopyTextureInfo) -> wgpu::TexelCopyT
 
 impl RenderPassEncoder {
     fn with<R>(&self, f: impl FnOnce(&mut compat::RenderPass) -> R) -> R {
-        let mut pass = self.pass.lock().unwrap();
-        f(pass.as_mut().expect("render pass used after End"))
+        self.with_emulation(|pass, _| f(pass))
+    }
+
+    /// Like [`Self::with`], with the pass's emulation of the base vertex if it has one.
+    fn with_emulation<R>(
+        &self,
+        f: impl FnOnce(&mut compat::RenderPass, Option<&mut BaseVertexEmulation>) -> R,
+    ) -> R {
+        let mut active = self.pass.lock().unwrap();
+        let active = active.as_mut().expect("render pass used after End");
+        f(&mut active.pass, active.base_vertex.as_mut())
     }
 }
 

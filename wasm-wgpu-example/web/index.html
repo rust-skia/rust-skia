@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en-US">
+  <head>
+    <meta charset="utf-8" />
+    <title>rust-skia Graphite on wgpu sample</title>
+    <style>
+      body { margin: 0; font-family: sans-serif; }
+      nav { padding: 6px 10px; font-size: 14px; }
+      #views { position: relative; display: flex; gap: 12px; padding: 0 10px; align-items: flex-start; }
+      figure { margin: 0; flex: 1 1 0; min-width: 0; }
+      canvas { width: 100%; height: auto; display: block; }
+      canvas[hidden] { display: none; }
+      /* A backend that the browser lacks. The tooltip says why. */
+      nav label:has(input:disabled) { color: #999; text-decoration: line-through; }
+      .frame { position: relative; }
+      .hint { position: absolute; cursor: pointer; }
+      .hint:hover { outline: 2px solid #3366cc; }
+      #views.comparing .hint { background: rgba(255, 255, 255, 0.8); }
+      #views.comparing .hint.active { background: none; outline: 3px solid #3366cc; }
+      .compare { display: none; position: absolute; z-index: 2;
+        background: white; border: 2px solid #3366cc; border-radius: 6px;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); font-size: 12px; }
+      #views.comparing .compare { display: grid; grid-template-columns: repeat(3, auto); }
+      .compare-box { width: 240px; padding: 8px; }
+      /* Lines between the panels, which follow the heading: left of the second and third column,
+         above the second row. */
+      .compare-box:not(:nth-child(3n + 2)) { border-left: 1px solid #3366cc; }
+      .compare-box:nth-child(n + 5) { border-top: 1px solid #3366cc; }
+      .compare-diff .compare-title { color: #dd3333; }
+      /* The boxes show each tile pixel as 1 CSS pixel, as sharp squares on dense screens. */
+      .compare-box canvas { width: 240px; height: 180px; display: block; margin-top: 6px;
+        image-rendering: pixelated; cursor: zoom-in; }
+      .compare-heading { grid-column: 1 / -1; padding: 8px 8px 0; font-weight: bold; font-size: 14px; }
+      .compare-title { font-weight: bold; }
+      .compare-stats { margin-top: 6px; color: #555; }
+      figcaption { padding: 4px 0; font-size: 13px; color: #555; }
+    </style>
+  </head>
+  <body>
+    <nav>
+      Draw with:
+      <label><input type="radio" name="backend" value="webgpu" /> WebGPU</label>
+      <label><input type="radio" name="backend" value="webgl" /> WebGL2</label>
+      <label><input type="radio" name="backend" value="cpu" /> CPU</label>
+      &nbsp; Click a tile to compare it on all three, click another tile to compare that one, and click the tile again, outside the tiles, or press Esc to close the comparison. The mouse over an image of the comparison zooms in on the same spot in all of them.
+      Space stops and starts the animation.
+    </nav>
+    <div id="views"></div>
+    <script type="module">
+      import init from "./pkg/wasm_wgpu_example.js";
+      // The body keeps the first error in its `data-error` attribute, in one line: a panic's
+      // message, which the module puts there, or an exception's message and the first frame of
+      // its stack. A script reads it there, without the console, whose stack traces are long.
+      const keepError = (error) => {
+        if (document.body.dataset.error === undefined) {
+          const frame = error?.stack?.split("\n").find((line) => line.trim().startsWith("at "));
+          document.body.dataset.error = [String(error), frame?.trim()].filter(Boolean).join(" ");
+        }
+      };
+      addEventListener("error", (event) => keepError(event.error ?? event.message));
+      addEventListener("unhandledrejection", (event) => keepError(event.reason));
+      // `?without=webgpu`, `?without=webgl2`, or `?without=webgpu,webgl2` hides these from the
+      // module, to show how the page behaves in a browser that lacks them.
+      const without = new URLSearchParams(location.search).get("without")?.split(",") ?? [];
+      if (without.includes("webgpu")) {
+        Object.defineProperty(Navigator.prototype, "gpu", { get: () => undefined });
+      }
+      if (without.includes("webgl2")) {
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+          return type === "webgl2" ? null : getContext.call(this, type, ...rest);
+        };
+      }
+      init();
+    </script>
+  </body>
+</html>

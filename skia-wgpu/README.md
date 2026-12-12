@@ -22,6 +22,8 @@ and
 which WebGPU features the shim reports to Skia. The notes of each `wgpu` version, such as
 [src/v30/README.md](https://github.com/rust-skia/rust-skia/blob/master/skia-wgpu/src/v30/README.md),
 list where that version deviates from WebGPU and how the shim makes up for it.
+[GL.md](https://github.com/rust-skia/rust-skia/blob/master/skia-wgpu/GL.md) lists what Skia
+needs on `wgpu`'s GL backend, which runs on OpenGL ES and WebGL2, and what is still missing.
 
 ## License
 

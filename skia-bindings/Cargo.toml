@@ -33,7 +33,7 @@ doctest = false
 # prefixed with "skia-" it names the unpacked root directory, so keep it short because
 # filesystem path sizes are restricted.
 [package.metadata]
-skia = "m158.5"
+skia = "m158.6"
 # The Dawn revision that Skia's upstream `DEPS` pins for this milestone. The `wgpu` feature
 # generates Skia's WebGPU headers from it (ADR 0003).
 dawn = "1716e88cc9e58398fab5d4473f7f2e858667b677"
@@ -83,6 +83,10 @@ jpeg-decode = []
 
 [dependencies]
 mozjpeg-sys = { version = "2", features = ["with_simd"], optional = true }
+
+# `src/wasm_libc.rs` reads the browser's clock and writes Skia's output to its console.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+web-sys = { version = "0.3", features = ["Performance", "console"] }
 
 [build-dependencies]
 cc = { version = "1.1.28" }

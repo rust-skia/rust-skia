@@ -19,12 +19,14 @@
 use super::{compat, wgpu};
 
 pub mod api;
+mod base_vertex;
 mod binding;
 mod buffer;
 mod convert;
 mod device;
 mod encoder;
 mod future;
+mod gles_polyfill;
 mod handle;
 mod instance;
 mod pipeline;
