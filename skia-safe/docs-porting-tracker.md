@@ -6,13 +6,13 @@ Persistent tracker of documentation ported from Skia C++ headers into `skia-safe
 
 # PaintFilterCanvas (follow-up to PR rust-skia/rust-skia#1404, 2026-12-12, milestone m159)
 
-`utils/paint_filter_canvas.rs`, ported from `include/utils/SkPaintFilterCanvas.h`, which is the same in Skia submodule tags `m158.6` and `m159.1`:
+The PR is rust-skia/rust-skia#1408, a follow-up to rust-skia/rust-skia#1404. `utils/paint_filter_canvas.rs`, ported from `include/utils/SkPaintFilterCanvas.h`, which is the same in Skia submodule tags `m158.6` and `m159.1`:
 
 - Module `//!` from the `\class SkPaintFilterCanvas` overview. "base class" is left out, because the Rust type is not subclassed.
 - `PaintFilterCanvas::new()`, from the constructor comment.
 - `PaintFilter::on_filter()`, from `onFilter()`. Its Note keeps the C++ advice to override drawPicture and drawTextBlob, and adds that a `PaintFilter` cannot override them but `Picture::playback()` filters a picture's paints.
 - `getBaseLayerSize()` and `recordingContext()` carry only `//` comments, and `Type` is undocumented and unused, so nothing is ported for them.
-- rust-skia's own docs: the `PaintFilter` trait, `on_draw_annotation()`, `filter()`, and the type's bullet list of which draws reach the filter (checked against `src/utils/SkPaintFilterCanvas.cpp` and `SkCanvas::drawPicture`).
+- rust-skia's own docs: the `PaintFilter` trait, `on_draw_annotation()`, `filter()`, and the type's bullet list of which draws reach the filter (checked against `src/utils/SkPaintFilterCanvas.cpp`, `src/utils/SkNWayCanvas.cpp`, and `SkCanvas::drawPicture` in `src/core/SkCanvas.cpp`). Two bullets rest on Skia internals that the header accounting of a milestone update does not cover, so re-check them on each update. The `draw_picture()` bullet depends on `kMaxPictureOpsToUnrollInsteadOfRef` (1) in `src/core/SkCanvasPriv.h`, up to which `SkCanvas::drawPicture` plays a picture back instead of forwarding it. The bullet on open saves depends on `~SkNWayCanvas()` calling `removeAll()` before `~SkCanvas()` restores them.
 
 ---
 
