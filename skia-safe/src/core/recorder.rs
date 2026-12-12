@@ -77,6 +77,13 @@ impl NativeDelete for SkRecorder {
     }
 }
 
+/// Makes dropping the recorder a use of the [`Context`] borrow, so the borrow checker rejects
+/// dropping the context first. Without a `Drop` impl of its own, the recorder's borrow ends at its
+/// last use, and the `SkRecorder` could be deleted after the `SkContext` that created it.
+impl Drop for OwnedRecorder<'_> {
+    fn drop(&mut self) {}
+}
+
 impl fmt::Debug for OwnedRecorder<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("OwnedRecorder")
@@ -86,7 +93,8 @@ impl fmt::Debug for OwnedRecorder<'_> {
 }
 
 impl<'a> OwnedRecorder<'a> {
-    /// Takes ownership of a recorder that `context` created, or returns `None` when `ptr` is null.
+    /// Takes ownership of a recorder that `_context` created and borrows `_context` for as long as
+    /// the recorder lives, or returns `None` when `ptr` is null.
     pub(crate) fn from_ptr(ptr: *mut SkRecorder, _context: &'a Context) -> Option<Self> {
         RefHandle::from_ptr(ptr).map(|recorder| Self {
             recorder,
