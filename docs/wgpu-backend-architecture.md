@@ -15,8 +15,8 @@ Terms used below:
 - **Dawn backend**: Skia's Graphite backend for WebGPU. Skia names it after Dawn, Google's C++
   WebGPU implementation, but rust-skia links none of Dawn's implementation.
 - **Dawn headers**: the C header `webgpu.h` and the C++ wrapper `webgpu_cpp.h`, together with the
-  headers that they include. Dawn's generator produces them during source builds with the `wgpu`
-  feature of `skia-bindings`, from the Dawn revision in `[package.metadata].dawn`.
+  headers that they include. Dawn's generator produces them once per milestone, and
+  `skia-bindings` keeps them in `skia-bindings/dawn` (ADR 0003).
 - **Shim**: the `wgpu*` functions of `webgpu.h` that the Dawn backend calls, defined in the crate
   `skia-wgpu` as Rust functions with `#[no_mangle]`. Each of them converts its C arguments and
   calls the `wgpu` crate.
@@ -53,15 +53,16 @@ from `skia_safe::wgpu` gets that version without naming it.
 
 ## Build inputs
 
-The generated Dawn headers feed both the compilation of Skia's Dawn backend and bindgen. Struct
+The checked-in Dawn headers feed both the compilation of Skia's Dawn backend and bindgen. Struct
 layouts, enum values, and function signatures therefore come from one source on both sides of the
-`wgpu*` calls.
+`wgpu*` calls. Only the milestone update runs Dawn's generator, so the dotted arrows are not part
+of a build.
 
 ```mermaid
 flowchart LR
-    dawn["Dawn archive at<br/>[package.metadata].dawn"]
-    generator["Dawn generator"]
-    headers["Generated Dawn headers<br/>webgpu.h, webgpu_cpp.h"]
+    dawn["Dawn archive at the revision<br/>in Skia's upstream DEPS"]
+    generator["Dawn generator<br/>(just dawn-headers)"]
+    headers["Checked-in Dawn headers<br/>skia-bindings/dawn"]
     cc["cc build of skia-bindings<br/>Dawn backend"]
     bindgen["bindgen run of<br/>skia-bindings"]
     lib["libskia-bindings.a<br/>undefined wgpu* symbols"]
@@ -69,7 +70,7 @@ flowchart LR
     shim["skia-wgpu shim<br/>wgpu* definitions"]
     link["Link of the application"]
 
-    dawn --> generator --> headers
+    dawn -.-> generator -. "milestone update" .-> headers
     headers --> cc --> lib
     headers --> bindgen --> rs --> shim
     lib --> link
