@@ -52,7 +52,7 @@ variant_name!(SelectionPolicy::PreferStillImage);
 /// Whether or not the memory passed to [`Codec::get_pixels_with_options`] is zero initialized.
 ///
 /// Variants:
-/// - [`ZeroInitialized::Yes`]: The memory passed to [`Codec::get_pixels_with_options`] is zero initialized. The [`Codec`] may take advantage of this by skipping writing zeroes.
+/// - [`ZeroInitialized::Yes`]: The memory passed to [`Codec::get_pixels_with_options`] is zero initialized. The [`Codec`] may take advantage of this by skipping writing zeroes (except for extended-range color types whose 0.0f encoding is non-zero bytes, or when the destination holds a prior animation frame).
 /// - [`ZeroInitialized::No`]: The memory passed to [`Codec::get_pixels_with_options`] has not been initialized to zero, so the [`Codec`] must write all zeroes to memory. This is the default. It will be used if no `Options` struct is used.
 pub use sb::SkCodec_ZeroInitialized as ZeroInitialized;
 variant_name!(ZeroInitialized::Yes);
@@ -85,10 +85,12 @@ pub struct Options {
     /// If `frame_index` needs to be blended with a prior frame (as reported by
     /// [`Codec::get_frame_info()`]`[`frame_index`]`.[`FrameInfo::required_frame`]), the client can
     /// set this to any non-`RestorePrevious` frame in `[`required_frame`, `frame_index`)` to
-    /// indicate that that frame is already in the dst. `Options.zero_initialized` is ignored in this
-    /// case.
+    /// indicate that that frame is already in the dst.
     ///
     /// If set to `None`, the codec will decode any necessary required frame(s) first.
+    ///
+    /// `Options.zero_initialized` is ignored whenever `prior_frame` is not `None`, or after the
+    /// codec decodes a required frame into dst.
     pub prior_frame: Option<usize>,
     /// If non-zero, image decoding will fail if cumulative allocations exceed this many bytes.
     pub max_decode_memory: Option<usize>,
@@ -553,17 +555,18 @@ impl Codec<'_> {
     /// initialize the remaining lines after the first call.
     ///
     /// The returned value is the total number of lines initialized, and is only `Some` if this
-    /// method returns [`Result::IncompleteInput`]. Otherwise the implementation may not set it. Note
-    /// that some implementations may have initialized this many rows, but not necessarily finished
-    /// those rows (e.g. interlaced PNG). This may be useful for determining what rows the client
-    /// needs to initialize.
+    /// method returns [`Result::IncompleteInput`] or [`Result::ErrorInInput`]. Note that some
+    /// implementations may have initialized this many rows, but not necessarily finished those
+    /// rows (e.g. interlaced PNG). This may be useful for determining what rows the client needs
+    /// to initialize.
     ///
     /// Returns [`Result::Success`] if all lines requested in [`Codec::start_incremental_decode()`]
-    /// have been completely decoded. [`Result::IncompleteInput`] otherwise.
+    /// have been completely decoded, [`Result::IncompleteInput`] if more data is needed, or another
+    /// error code on failure.
     pub fn incremental_decode(&mut self) -> (Result, Option<usize>) {
         let mut rows_decoded = Default::default();
         let r = unsafe { sb::C_SkCodec_incrementalDecode(self.native_ptr(), &mut rows_decoded) };
-        if r == Result::IncompleteInput {
+        if r == Result::IncompleteInput || r == Result::ErrorInInput {
             (r, Some(rows_decoded.try_into().unwrap()))
         } else {
             (r, None)
