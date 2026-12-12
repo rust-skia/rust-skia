@@ -94,9 +94,9 @@ The `wgpu` backend is experimental.
 
 Skia renders with Graphite on the device and queue of a [`wgpu`](https://wgpu.rs) application, and into its textures. The module `skia_safe::gpu::graphite::wgpu` takes the application's `wgpu::Device`, `wgpu::Queue`, and `wgpu::Texture`.
 
-The feature `wgpu` selects the `wgpu` major version that this release recommends, which `skia_safe::wgpu` re-exports. An application that depends on `wgpu` itself enables the feature of its version instead, for example `wgpu-30`. A build enables exactly one of them.
+The feature `wgpu` selects the `wgpu` major version that this release recommends, which `skia_safe::wgpu` re-exports. An application that depends on `wgpu` itself enables the feature of its version instead, for example `wgpu-31`. A build enables exactly one of them.
 
-Skia uses its Dawn backend, and the [skia-wgpu](https://github.com/rust-skia/rust-skia/tree/master/skia-wgpu) crate implements the WebGPU functions that the backend calls on `wgpu`, so neither Dawn nor any other WebGPU implementation is linked. There are no prebuilt binaries with this feature yet: Skia is built from source, and the build downloads Dawn's WebGPU headers, so it does not work offline.
+Skia uses its Dawn backend, and the [skia-wgpu](https://github.com/rust-skia/rust-skia/tree/master/skia-wgpu) crate implements the WebGPU functions that the backend calls on `wgpu`, so neither Dawn nor any other WebGPU implementation is linked. There are no prebuilt binaries with this feature yet: Skia is built from source.
 
 To render the examples with Graphite on `wgpu`, use
 

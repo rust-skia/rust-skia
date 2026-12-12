@@ -124,6 +124,11 @@ pub enum ColorType {
     /// opaque.
     /// Bits: [R:7..0]
     R8UNorm = SkColorType::kR8_unorm_SkColorType as _,
+    /// Three channel BGR data (8 bits per channel) packed into a LE 32-bit word. The remaining bits
+    /// are ignored and alpha is forced to opaque. R and B are swapped relative to
+    /// [`ColorType::RGB888x`].
+    /// Bits: [x:31..24 R:23..16 G:15..8 B:7..0]
+    BGR888x = SkColorType::kBGR_888x_SkColorType as _,
 }
 
 native_transmutable!(SkColorType, ColorType);

@@ -19,8 +19,9 @@ This PR aligns rust-skia with Skia's `chrome/mXX` branch.
   known vulnerability in it. `just audit-skia-deps` and `just check-third-party-sources` pass,
   and a local source build compiled the pins its platform uses.
   List each changed pin under "Third-party dependencies" below.
-- [ ] Diff the generated Dawn headers and the undefined `wgpu*` functions of `libskia-bindings.a`,
-  and record the changes under "Dawn headers" below.
+- [ ] Regenerate the Dawn headers in `skia-bindings/dawn` with `just dawn-headers XX`, diff them
+  and the undefined `wgpu*` functions of `libskia-bindings.a`, and record the changes under
+  "Dawn headers" below.
 - [ ] Re-check every callback that Skia registers against the release poll, and list them under
   "Release poll" below.
 - [ ] Compare the newest `wgpu` version with the newest `wgpu-NN` feature of `skia-wgpu`, and
@@ -36,6 +37,7 @@ This PR aligns rust-skia with Skia's `chrome/mXX` branch.
 - [ ] Review `Send` & `Sync` implementations for new wrappers.
 - [ ] Review `Debug` implementation for new wrapper types and functions.
 - [ ] Release date of the matching Chrome version in less than 7 days?  
+    Chrome XX stable date: `YYYY-MM-DD`  
     > Blocks every item below until checked. Check it once `stable_date` from
     > `https://chromiumdash.appspot.com/fetch_milestone_schedule?mstone=XX` is less than
     > 7 days away (release the crates with the PR's merge).
@@ -74,11 +76,11 @@ This PR aligns rust-skia with Skia's `chrome/mXX` branch.
 
 ## Dawn headers
 
-> Record the Dawn, Jinja2, and MarkupSafe revisions, every change of the generated `webgpu.h`
-> that Skia's Dawn backend uses (functions, structs, enum values, feature names), the `wgpu*`
-> functions added to or removed from the undefined symbols of `libskia-bindings.a`, the decision
-> on every new `wgpuDeviceHasFeature` check, and any change mirrored from `skia_use_dawn` into
-> `skia-bindings/build_support/dawn.rs`.
+> Record the Dawn, Jinja2, and MarkupSafe revisions that `just dawn-headers` prints, every change
+> of the generated `webgpu.h` that Skia's Dawn backend uses (functions, structs, enum values,
+> feature names), the `wgpu*` functions added to or removed from the undefined symbols of
+> `libskia-bindings.a`, the decision on every new `wgpuDeviceHasFeature` check, and any change
+> mirrored from `skia_use_dawn` into `skia-bindings/build_support/dawn.rs`.
 
 ## Release poll
 

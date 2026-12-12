@@ -5,7 +5,7 @@ homepage = "https://github.com/rust-skia/rust-skia/tree/master/skia-wgpu"
 repository = "https://github.com/rust-skia/rust-skia"
 license = "MIT"
 readme = "README.md"
-version = "0.158.0"
+version = "0.160.0"
 edition.workspace = true
 rust-version.workspace = true
 # The shim exports the `wgpu*` functions of `webgpu.h`, so two versions of this crate in one build
@@ -17,14 +17,16 @@ links = "skia-wgpu"
 # docs.rs documents the API of the newest `wgpu` version. `bindings_docs.rs` contains the WebGPU
 # types because `skia-safe`'s docs.rs features include `wgpu`.
 [package.metadata.docs.rs]
-features = ["wgpu-30"]
+features = ["wgpu-31"]
 
 [features]
 wgpu-30 = ["dep:wgpu30", "skia-bindings/wgpu"]
+wgpu-31 = ["dep:wgpu31", "skia-bindings/wgpu"]
 
 [dependencies]
-skia-bindings = { version = "=0.158.0", path = "../skia-bindings", default-features = false }
+skia-bindings = { version = "=0.160.0", path = "../skia-bindings", default-features = false }
 wgpu30 = { package = "wgpu", version = "30", optional = true }
+wgpu31 = { package = "wgpu", version = "31", optional = true }
 
 # In the browser, the shim completes the futures of `wgpu`'s JS promises from the event loop, and
 # writes the errors that arrive after Skia continued to the console.
@@ -33,3 +35,4 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["console"] }
 # The shim's handles are `Send` and `Sync`, which `wgpu`'s types are in the browser only with this.
 wgpu30 = { package = "wgpu", version = "30", optional = true, features = ["fragile-send-sync-non-atomic-wasm"] }
+wgpu31 = { package = "wgpu", version = "31", optional = true, features = ["fragile-send-sync-non-atomic-wasm"] }

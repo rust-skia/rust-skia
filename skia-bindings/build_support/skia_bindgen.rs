@@ -170,6 +170,12 @@ pub fn generate_bindings(
         // linked into the final executable.
         .blocklist_type("SkUnicode")
         .raw_line("pub enum SkUnicode {}")
+        // m160: These overloads take a fixed-extent `SkSpan<T, N>`, which holds only the pointer.
+        // The `SkSpan` replacement in `bindings.cpp` has the layout of a dynamic-extent span, so
+        // bindgen's layout test of the specialization fails, and a call would pass the wrong
+        // layout. C shims call these overloads instead.
+        .blocklist_function("SkMatrix_getMinMaxScales.*")
+        .blocklist_function("SkTextBlob_getIntercepts.*")
 
 
         // misc
@@ -331,10 +337,31 @@ pub fn generate_bindings(
         builder = builder.clang_args(bindgen_args);
 
         let bindings = builder.generate().expect("Unable to generate bindings");
-        bindings
-            .write_to_file(output_directory.join("bindings.rs"))
+        let bindings = remove_fixed_extent_span_layout_tests(&bindings.to_string());
+        std::fs::write(output_directory.join("bindings.rs"), bindings)
             .expect("Couldn't write bindings!");
     }
+}
+
+/// Removes bindgen's layout tests of the fixed-extent `SkSpan<T, N>` specializations, which would
+/// fail the build.
+///
+/// bindgen drops the extent parameter, so a fixed-extent span maps to the same Rust type as a
+/// dynamic-extent one, which the `SkSpan` replacement in `bindings.cpp` lays out as a pointer and a
+/// size. A fixed-extent span holds only the pointer, so its test expects the size of a pointer. The
+/// functions that take one are blocklisted and called through C shims, so no Rust code passes
+/// such a span. The tests of the dynamic-extent specializations stay.
+fn remove_fixed_extent_span_layout_tests(bindings: &str) -> String {
+    let pointer_bytes = std::env::var("CARGO_CFG_TARGET_POINTER_WIDTH")
+        .unwrap()
+        .parse::<usize>()
+        .unwrap()
+        / 8;
+    let test = regex::Regex::new(&format!(
+        r#"#\s*\[\s*allow\s*\([^)]*\)\s*\]\s*const\s+_\s*:\s*\(\s*\)\s*=\s*\{{\s*\[\s*"Size of template specialization: SkSpan_[^"]*"\s*\]\s*\[[^\]]*-\s*{pointer_bytes}usize\s*\]\s*;\s*\[\s*"Align of template specialization: SkSpan_[^"]*"\s*\]\s*\[[^\]]*\]\s*;\s*\}}\s*;"#
+    ))
+    .unwrap();
+    test.replace_all(bindings, "").into_owned()
 }
 
 const ALLOWLISTED_FUNCTIONS: &[&str] = &[
@@ -657,6 +684,8 @@ const ENUM_REWRITES: &[EnumEntry] = &[
     // SkBlurImageFilter_TileMode
     // SkMatrixConvolutionImageFilter_TileMode
     ("TileMode", rewrite::k_xxx_name),
+    // SkContext_BackendSelection
+    ("BackendSelection", rewrite::k_xxx),
     // SkCanvas_*
     ("PointMode", rewrite::k_xxx_name),
     ("SrcRectConstraint", rewrite::k_xxx_name),

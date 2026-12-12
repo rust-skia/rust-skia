@@ -4,7 +4,7 @@ use skia_bindings as sb;
 
 use super::device::Device;
 use super::handle::{Handle, handles};
-use super::{convert, wgpu};
+use super::{compat, convert, wgpu};
 
 /// Behind a `WGPUTexture`: a texture that Skia created or that the application handed to Skia.
 #[derive(Debug)]
@@ -52,7 +52,7 @@ pub unsafe extern "C" fn wgpuDeviceCreateTexture(
             .iter()
             .map(|&format| convert::required_texture_format(format))
             .collect();
-    let texture = device.device.create_texture(&wgpu::TextureDescriptor {
+    let texture = device.device.create_texture(&compat::texture_descriptor! {
         label: unsafe { convert::label(d.label) },
         size: convert::extent(&d.size),
         mip_level_count: d.mipLevelCount,
@@ -70,6 +70,9 @@ pub unsafe extern "C" fn wgpuDeviceCreateTexture(
 }
 const _: sb::WGPUProcDeviceCreateTexture = Some(wgpuDeviceCreateTexture);
 
+// The default fills the fields that WebGPU sets only through a chained struct, such as the swizzle
+// of `wgpu` 31. `wgpu` 30 has no such field, which makes the default needless there.
+#[allow(clippy::needless_update)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wgpuTextureCreateView(
     texture: sb::WGPUTexture,
@@ -91,6 +94,7 @@ pub unsafe extern "C" fn wgpuTextureCreateView(
                 mip_level_count: convert::count(d.mipLevelCount),
                 base_array_layer: d.baseArrayLayer,
                 array_layer_count: convert::count(d.arrayLayerCount),
+                ..Default::default()
             }
         }
     };

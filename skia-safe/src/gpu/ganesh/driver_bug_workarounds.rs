@@ -2,7 +2,7 @@ pub use skia_bindings::GrDriverBugWorkarounds as DriverBugWorkarounds;
 #[test]
 fn test_driver_bug_workarounds_naming() {
     fn _n(workarounds: &DriverBugWorkarounds) {
-        let _ = workarounds.max_fragment_uniform_vectors_32;
+        let _ = workarounds.max_msaa_sample_count_4;
     }
 }
 

@@ -83,7 +83,7 @@ impl Device {
 /// work submitted to the device, also the application's (ADR 0003).
 impl Drop for Device {
     fn drop(&mut self) {
-        // An incomplete wait on WebGL leaves the maps pending and leaks them (ADR 0003).
+        // An incomplete wait in the browser leaves the maps pending and leaks them (ADR 0003).
         let _ = self.instance.poll(true);
     }
 }
@@ -108,17 +108,17 @@ pub unsafe extern "C" fn wgpuDeviceGetLimits(
 ) -> sb::WGPUStatus {
     let w = unsafe { Device::get(device) }.device.limits();
     let c = unsafe { &mut *limits };
-    // Skia chains the compatibility mode limits. Without compatibility mode they equal the core
-    // limits of each shader stage.
+    // Skia chains the compatibility mode limits.
+    let stages = compat::stage_storage_limits(&w);
     let mut chain = c.nextInChain;
     while let Some(chained) = unsafe { chain.as_mut() } {
         match chained.sType {
             sb::WGPUSType::WGPUSType_CompatibilityModeLimits => {
                 let compat = unsafe { &mut *(chain as *mut sb::WGPUCompatibilityModeLimits) };
-                compat.maxStorageBuffersInVertexStage = w.max_storage_buffers_per_shader_stage;
-                compat.maxStorageTexturesInVertexStage = w.max_storage_textures_per_shader_stage;
-                compat.maxStorageBuffersInFragmentStage = w.max_storage_buffers_per_shader_stage;
-                compat.maxStorageTexturesInFragmentStage = w.max_storage_textures_per_shader_stage;
+                compat.maxStorageBuffersInVertexStage = stages.vertex_buffers;
+                compat.maxStorageTexturesInVertexStage = stages.vertex_textures;
+                compat.maxStorageBuffersInFragmentStage = stages.fragment_buffers;
+                compat.maxStorageTexturesInFragmentStage = stages.fragment_textures;
             }
             other => panic!("WGPULimits chains the unsupported extension {other:?}"),
         }
@@ -287,6 +287,7 @@ pub unsafe extern "C" fn wgpuDeviceHasFeature(
         | F::WGPUFeatureName_DawnAllowUndefinedLoadStoreOp
         | F::WGPUFeatureName_BufferMapWriteExtendedUsages
         | F::WGPUFeatureName_SharedBufferMemoryHostPointer
+        | F::WGPUFeatureName_SharedTextureMemoryDXGIY410
         | F::WGPUFeatureName_Force32 => {
             return convert::c_bool(false);
         }

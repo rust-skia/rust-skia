@@ -2,7 +2,6 @@
 
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColorSpace.h"
-#include "include/cpu/Recorder.h"
 #include "include/core/SkDrawable.h"
 #include "include/core/SkPicture.h"
 #include "include/core/SkSurface.h"
@@ -121,10 +120,6 @@ extern "C" int C_GrRecordingContext_maxSurfaceSampleCountForColorType(const GrRe
     return self->maxSurfaceSampleCountForColorType(colorType);
 }
 
-extern "C" skcpu::Recorder* C_GrRecordingContext_makeCPURecorder(GrRecordingContext* self) {
-    return self->makeCPURecorder().release();
-}
-
 extern "C" void C_GrDirectContext_flushAndSubmit(GrDirectContext* self, GrSyncCpu sync, GrDirectContext::FlushResult* result) {
     *result = self->flushAndSubmit(sync);
 }
@@ -186,7 +181,10 @@ extern "C" GrYUVABackendTextures* C_GrYUVABackendTextures_new(
     for (int i = 0; i < SkYUVAInfo::kMaxPlanes; ++i) {
         textures[i] = *backend_textures[i];
     }
-    return new GrYUVABackendTextures(yuvaInfo, textures, textureOrigin);
+    return new GrYUVABackendTextures(
+        yuvaInfo,
+        SkSpan<const GrBackendTexture, SkYUVAInfo::kMaxPlanes>(textures, SkYUVAInfo::kMaxPlanes),
+        textureOrigin);
 }
 
 extern "C" void C_GrYUVABackendTextures_delete(GrYUVABackendTextures* self) {

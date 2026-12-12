@@ -2,7 +2,132 @@
 
 Persistent tracker of documentation ported from Skia C++ headers into `skia-safe` Rust rustdoc and **verified for completeness** against the C++ header (rule: C++ doc ported COMPLETELY, no shortening; only allowed drops = fiddle example links, out-param/nullptr→Option, ownership sentences, name translation + intra-doc links).
 
-**Current state:** each `# mXX update` section below records the docs ported for one milestone update, the newest last. Everything above the first of these sections is the m153 doc corpus (verified against the m153 headers on 2026-09-08). It still applies to every header that no later update changed.
+**Current state:** the dated sections below are ordered newest first. Each `# mXX update` section records the docs ported for one milestone update. The `# m153 doc corpus` section after them is the base they update, verified against the m153 headers on 2026-09-08, and it still applies to every header that no later update changed.
+
+# m160 update (2026-12-12)
+
+Milestone m160: crates `0.160.0`, Skia submodule tag `m160.0`. The docs of the new and changed m160 items:
+
+- `ColorType::BGR888x`, from the comment on `kBGR_888x_SkColorType` in `include/core/SkColorType.h`, with `kRGB_888x` as a link to `ColorType::RGB888x`.
+- `ContextOptions::enable_runtime_opts()` and `set_enable_runtime_opts()`, from `fEnableRuntimeOpts` in `include/core/SkContextOptions.h`. The C++ name `SkOpts` is left out, because it names a Skia-internal table. The sentence that `true` is the default is rust-skia's own, as for `thread_safe_shared_resources()`.
+- `ganesh::ContextOptions::allow_discardable_msaa_on_imagination`, from `fAllowDiscardableMSAAOnImagination` in `include/gpu/ganesh/GrContextOptions.h`.
+- `graphite::Context::oomed()`, from `oomed()` in `include/gpu/graphite/Context.h`.
+- `ZeroInitialized`, `codec::Options::prior_frame`, and `Codec::incremental_decode()`, whose docs changed in `include/codec/SkCodec.h`. `incremental_decode()` now returns the row count on `Result::ErrorInInput` as well, because Skia always sets it there.
+
+---
+
+# m159 update (2026-11-24)
+
+Milestone m159: crates `0.159.0`, Skia submodule tag `m159.1`. The PR is rust-skia/rust-skia#1389. The docs of the new and changed m159 items:
+
+- `Context::make_recorder()`, from the comment on `makeRecorder()` in `include/core/SkContext.h`. The sentence that `BackendSelection::GPU` returns `None` without a GPU backend comes from the comment on `kGPU`.
+- `BackendSelection`, rust-skia's own summary. Its variants keep the bindgen re-export without docs, because the C++ comments are plain `//` comments that bindgen does not carry.
+- The cache methods of `Context` (`font_cache_limit()` through `set_typeface_cache_count_limit()`), from the matching functions of `include/core/SkGraphics.h`, because `include/core/SkContext.h` documents none of them. The C++ parameter lists are left out, because each method has one parameter.
+- `OwnedRecorder`, rust-skia's own; it has no C++ counterpart.
+
+---
+
+# m158 update (2026-11-13)
+
+Milestone m158: crates `0.158.0`, Skia submodule tag `m158.2`. The PR is rust-skia/rust-skia#1357. The docs of the new and changed m158 items are ported completely from the m158 headers:
+
+- `ParagraphStyle::soft_hyphen_string()` and `set_soft_hyphen_string()`, from the comment on `getSoftHyphenString()` in `modules/skparagraph/include/ParagraphStyle.h`. The getter carries the first two sentences of that comment. The setter carries its last sentence, that the string has no effect when soft hyphen rendering is disabled.
+- `ParagraphStyle::height()` and `set_height()`, whose `#[deprecated]` note comes from the `DEPRECATED` comment in `modules/skparagraph/include/ParagraphStyle.h`. The C++ sentence "Kept until clients stop calling it" is left out, because the attribute itself says that.
+- `webp_encoder::Options::method`, from `fMethod` in `include/encode/SkWebpEncoder.h`. The sentence that a value above 6 makes encoding fail is rust-skia's own.
+- `make_ganesh()` of the `d3d`, `gl`, `mtl`, and `vk` Ganesh modules and `make_graphite()` of the `mtl` and `vk` Graphite modules, from `SkContexts::MakeGanesh()` and `SkContexts::MakeGraphite()` in the backend headers under `include/gpu/ganesh/` and `include/gpu/graphite/`. The sentence that `None` selects Skia's default options is rust-skia's own.
+
+---
+
+# m157 update (2026-11-03)
+
+Milestone m157: crates `0.157.0`, Skia submodule tag `m157.2`. The PR is rust-skia/rust-skia#1351. The docs of the new and changed m157 items are ported completely from the m157 headers:
+
+- `ContextOptions::thread_safe_shared_resources()`, from `fThreadSafeSharedResources` in `include/core/SkContextOptions.h`. The C++ sentence about setting the flag to false is left out, because rust-skia has no setter for it. Nothing in m157 reads the flag, and turning it off would make the `Send + Sync` wrappers of cached objects unsound.
+- `graphite::Context::set_mutable_state()`, from `setMutableState()` in `include/gpu/graphite/Context.h`.
+- `Subsampling`, whose doc gained the `PlaneConfig::YUYV` exception in `include/core/SkYUVAInfo.h`.
+- `Paragraph::get_rects_for_placeholders()`, from `getRectsForPlaceholders()` in `modules/skparagraph/include/Paragraph.h`.
+
+---
+
+# Async read pixels (PR rust-skia/rust-skia#1346, follow-up to #1343, 2026-10-10, milestone m155)
+
+Wrappers added together with their docs; the PR is open and its branch may still be rebased, so commits are not listed yet.
+
+| C++ header | Rust counterpart | Doc status |
+|---|---|---|
+| `include/core/SkImage.h` `AsyncReadResult` | `core/image.rs` `AsyncReadResult` | ✅ class doc + `count`/`data`/`rowBytes` ported; class doc names the `Image` methods (the `Surface` ones mirror them) |
+| `include/core/SkImage.h` `asyncRescaleAndReadPixels`, `…YUV420`, `…YUVA420` | `core/image.rs` `Image::async_rescale_and_read_pixels*` | ✅ ported in full; `ReadPixelsCallback` + `ReadPixelsContext` collapse into the Rust `callback` parameter, so the `context` parameter doc is dropped |
+| `include/core/SkSurface.h` `asyncRescaleAndReadPixels`, `…YUV420`, `…YUVA420` | `core/surface.rs` `Surface::async_rescale_and_read_pixels*` | ✅ ported in full, same adaptation |
+| `include/core/SkImage.h` `RescaleGamma`, `RescaleMode` | `core/image.rs` re-exports | C++ has no docs → left undocumented |
+
+Rust-specific additions (no C++ counterpart; they document the wrapper's contract):
+- every method: *"`callback` is called exactly once: before this function returns, from `DirectContext::check_async_work_completion()`, or when the context is dropped. A panic in `callback` aborts the process."* (exactly-once verified against Skia's `SkSurface.cpp`/`SkImage.cpp` early returns, Ganesh `SurfaceContext::AsyncReadPixelContext`, `GrGpu::~GrGpu` and `AutoCallback`).
+- `Image::async_rescale_and_read_pixels()` and `…_yuv420()`: *"`callback` must be [`Send`] because a GPU-backed [`Image`] calls back on the thread of its context."* (`Image` is `Send + Sync`, `Surface` is not, so only the `Image` methods carry the bound).
+- `Image::async_rescale_and_read_pixels_yuv420()`: *"Raster and Graphite images do not support this read and call back with `None`."* (`SkImage_Raster` and Graphite `Image_Base` fall back to a `nullptr` callback).
+- `Surface::async_rescale_and_read_pixels_yuv420()`: *"Raster and Graphite surfaces do not support this read and call back with `None`."* (`SkSurface_Base` and `Surface_Graphite` call back with `nullptr`).
+- `AsyncReadResult` and `AsyncReadResult::data()`: the data/pointer is invalidated when the GPU context is abandoned or dropped (from the method docs in `SkSurface.h`/`SkImage.h`).
+
+Open: `skgpu::graphite::Context` stays plain text, as in the neighbouring `read_pixels` docs, because the CI doc feature set does not enable `graphite` and a link would not resolve.
+
+---
+
+# m154 update (2026-09-20)
+
+Milestone m154: crates `0.154.0`, skia-bindings metadata `skia = "m154.5"`, Skia submodule tag `m154.5`, `core/milestone.rs` `MILESTONE = 154`. Work in progress on branch `m154` (PR rust-skia/rust-skia#1338); individual commits are not listed here because the branch is amended and rebased while the PR is open.
+
+## Header accounting (m153-0.101.2 → m154.5)
+
+Method: `git -C skia-bindings/skia diff m153-0.101.2 m154.5` — 115 changed `.h` files in total. Only the 13 listed below live under `include/` or `modules/` (11 Skia headers, 2 third-party skcms internals). The remaining 102 are `src/`, `bench/`, `tests/` and `tools/` internals (Skia rewrote `SkPicture`'s internals — `SkBigPicture` deleted, `SkCachedData`, `SkPicturePriv` —, reworked `GrRenderTask`/`GrResourceAllocator` in Ganesh and the graphite `DrawList*`/`Renderer`/`Geometry` code, and added `sparse_strips/` and `src/gpu/graphite/geom/`). None of those are reachable through `skia-bindings`/`skia-safe`, so the m153 doc corpus stays valid for every header that did not change.
+
+| Changed header | Rust counterpart | Doc status |
+|---|---|---|
+| `include/core/SkMilestone.h` (`153`→`154`) | `core/milestone.rs` | ✅ `MILESTONE = 154` (no prose) |
+| `include/core/SkPicture.h` | `core/picture.rs` | ✅ empty-picture note and `nested` parameter doc ported |
+| `include/gpu/ganesh/GrDirectContext.h` | `gpu/ganesh/direct_context.rs`, `gpu/ganesh/types.rs` | ✅ prose ported; the flush methods return `Result<SemaphoresSubmitted, FlushError>` |
+| `include/gpu/graphite/ContextOptions.h` | `gpu/graphite/context_options.rs` | ✅ field prose ported |
+| `modules/skshaper/include/SkShaper.h` | `modules/shaper.rs` | ✅ Rust wrapper documented (new `Options` API) |
+| `include/gpu/ganesh/SkSurfaceGanesh.h` | `gpu/ganesh/surface_ganesh.rs` | Flush/FlushAndSubmit not wrapped (pre-existing) |
+| `include/gpu/graphite/GraphiteTypes.h` | — | not wrapped (`DrawTypeFlags`, `Precompile`) |
+| `include/private/chromium/GrVkSecondaryCBDrawContext.h` | — | not wrapped (private/chromium) |
+| `include/core/SkSerialProcs.h` | — | not wrapped (TODO in `picture.rs`, `flattenable.rs`) |
+| `modules/skottie/include/SkottieProperty.h`, `TextShaper.h` | — | not wrapped (`TextPropertyValue`, `ShapingProps`) |
+| `modules/skcms/src/*.h` | — | third-party internals; upstream added `modules/skcms/LICENSE` |
+
+Upstream added **no** public header and removed none (the only `--diff-filter=ADR` hit under `include/`+`modules/` is the skcms `LICENSE`).
+
+## Resolved in the m154 update
+
+- `core/picture.rs`: `approximateOpCount()`'s *"If 0 is returned, we say the SkPicture is "empty" meaning its cullRect is the result of an SkRect::MakeEmpty()."* is ported to `approximate_op_count()`, and `approximate_op_count_nested()` now carries the `nested` parameter doc it was missing entirely.
+- `gpu/graphite/context_options.rs`: the `fUseDrawListLayer` prose is ported to both accessors.
+- `gpu/ganesh`: `flush_and_submit()` and `flush_submit_and_sync_cpu()` reach `FlushResult` through one `C_GrDirectContext_flushAndSubmit` shim that takes a `GrSyncCpu`, matching upstream's `flushAndSubmit(sync)`; `FlushResult` is `#[must_use]` and crate-internal (only the flush methods consume it, and they report a failure as a `FlushError`).
+- `gpu/ganesh`: all ten flush methods return `Result<SemaphoresSubmitted, FlushError>`. `FlushError` is a rust-skia type with no C++ counterpart (rationale under the `FlushResult` bullet in *m154 header docs already correctly ported*).
+- The temporary `From<FlushResult> for SemaphoresSubmitted` conversion and `Default for FlushResult` were dropped before the m154 release: nothing in the tree used them, and the conversion silently dropped `submitted`.
+
+## Open follow-ups
+
+- The `GrDirectContext.h` prose for `flushAndSubmit(SkSurface*, GrSyncCpu)` — *"Call to ensure all reads/writes of the surface have been issued to the underlying 3D API. Skia will correctly order its own draws and pixel operations. This must be used to ensure correct ordering when the surface backing store is accessed outside Skia (e.g. direct use of the 3D API or a windowing system). This is equivalent to calling ::flush with a default GrFlushInfo followed by ::submit(syncCpu). Has no effect on a CPU-backed surface."* — is not ported to `flush_and_submit_surface()` (which carries only a shorter paraphrase).
+- `SkSurfaces::Flush` / `SkSurfaces::FlushAndSubmit` (`gpu/ganesh/SkSurfaceGanesh.h`, now returning `GrDirectContext::FlushResult`) have no C wrapper and no Rust API at all; their C++ prose (*"Clients should strive to call GrDirectContext::flush directly. However, there exist some places where the GrDirectContext is hard to find, these helpers allow for the flushing of the provided surface. This is a no-op if the surface is nullptr or not GPU backed."*) has no Rust counterpart.
+- `GrDirectContext::flush(SkSurface*)` (default-info overload, documented *"Flushes the given surface with the default GrFlushInfo. Has no effect on a CPU-backed surface."*) is not wrapped; Rust exposes only `flush_surface()` via `flushSurfaceWithAccess(NoAccess, default)`.
+- Doc-convention note: upstream folded the *"If the return is GrSemaphoresSubmitted::kYes …"* blocks into *"If FlushResult.fSubmitted is …"*. The Rust flush docs follow that convention, adapted to what the methods return: `Ok` carries the `SemaphoresSubmitted` value, `Err` carries a `FlushError` whose `submitted` field carries the same information.
+
+## m154 header docs already correctly ported (verified against the m154 headers)
+
+- `gpu/ganesh/types.rs`: `FlushResult` struct overview *"Result of a Ganesh flush call. A flush can be successful with or without any semaphores being flushed. In some circumstances an unsuccessful flush can still have flushed the semaphores, but the rendering results should be discarded."* ✅ plus both field docs (`success`, `submitted`) ✅. The type is `#[must_use]` and crate-internal (`pub(crate)`, deliberately *not* re-exported through `gpu.rs`), so its ported docs do not appear in the public API; it stays the native mirror, and the flush methods map it to `Result<SemaphoresSubmitted, FlushError>` so that a failed flush cannot be overlooked. `FlushError` is not a Skia type — upstream reports success and semaphore submission as two independent fields, which makes a failure read like an ordinary status check. `Result<SemaphoresSubmitted, ()>` was rejected because it drops `submitted` in exactly the case where the rendering results must be discarded (and it does not pass `clippy::result_unit_err` under CI's `-D warnings`).
+- `gpu/graphite/context_options.rs`: contributor docs plus the new `use_draw_list_layer` accessor pair; the `fUseDrawListLayer` field prose is ported to both accessors.
+- `modules/shaper.rs`: new `SkShaper::Options` (upstream comment: width = *"Width available for horizontal layout, before wrapping kicks in."*; tracking = *"Extra advance added after each glyph, expressed as a fraction of the font size (i.e. em units, thus it scales with the text). It applies on top of font kerning and participates in line breaking."*) is covered by `shape_with_iterators_and_features_and_options(…, width, tracking, …)`; the doc explains tracking as "glyph tracking (letter spacing) in addition to the width available for horizontal layout" without quoting the em-unit comment. The underlying `SkShaper_Options` struct is bindgen-generated but never re-exported: the wrapper passes `width`/`tracking` as separate scalars, so there are no Rust fields to document.
+- `core/picture.rs`: unchanged m153 docs are still correct against m154 for `playback`, `cull_rect`, `from_data`/`from_bytes`, `serialize`, `new_placeholder`, `approximate_bytes_used`, `to_shader` (upstream only reflowed parameters, made `playback`/`cullRect`/`approximateOpCount`/`approximateBytesUsed` non-virtual, and replaced the `SkBigPicture` subclass hooks with an `SkRecord`-based private constructor — none of that changes the documented prose).
+
+## m154: nothing to port (verified)
+
+- `SkPicture` class overview (`\class SkPicture …`) and `SkPicture::AbortCallback` have no Rust counterpart at all (the AbortCallback API is a standing TODO in `picture.rs`), so their C++ prose remains unported by design, not by omission.
+- `SkSerialProcs.h` / `SkDeserialProcs`: still unwrapped (`MakeFromData`/`serialize` take no procs); the m154 change only dropped the `SK_LEGACY_DESERIAL_IMAGE_PROC` guard and added a `std::optional<SkAlphaType>` parameter. Nothing to port until the procs API is wrapped.
+- `GraphiteTypes.h`: `DrawTypeFlags` is not wrapped (`Precompile` has no binding either), so `kDrawMesh`'s new pipeline-label comments and the `Tris*`→`Pos*` `VerticesRenderStep` renames are out of scope.
+- `GrVkSecondaryCBDrawContext.h`: private/chromium, not wrapped — its `flush()` → `GrDirectContext::FlushResult` change needs no Rust work.
+- `SkottieProperty::TextPropertyValue::fTextTracking` and `TextShaper::ShapingProps::fTextTracking`: none of `TextPropertyValue`/`ShapingProps`/`SkottieProperty` is wrapped by `skia-safe`, so the new field comments have no Rust surface.
+
+---
+
+# m153 doc corpus (2026-09-08)
 
 ## Verification method
 - Independent subagent audit comparing EVERY public item doc in each Rust file vs its C++ header.
@@ -123,106 +248,6 @@ Do NOT add rustdoc for items that have no C++ doc comment. Only port docs that e
 - Intra-doc links: prefer fully-qualified [`crate::X`] when type not in immediate scope; from inside a module use [`self::item`]; NEVER downgrade a link to plain backticked text (user rule, commit 506b6a68) — find the resolving path.
 - BackendApi trap: ganesh::BackendApi (GrBackendApi) ≠ gpu::BackendApi (skgpu/Graphite). Link [`crate::gpu::ganesh::BackendApi`] explicitly.
 - Don't run cargo doc after each edit — run once at end of batch.
-
----
-
-# m154 update (2026-09-20)
-
-Milestone m154: crates `0.154.0`, skia-bindings metadata `skia = "m154.5"`, Skia submodule tag `m154.5`, `core/milestone.rs` `MILESTONE = 154`. Work in progress on branch `m154` (PR rust-skia/rust-skia#1338); individual commits are not listed here because the branch is amended and rebased while the PR is open.
-
-## Header accounting (m153-0.101.2 → m154.5)
-
-Method: `git -C skia-bindings/skia diff m153-0.101.2 m154.5` — 115 changed `.h` files in total. Only the 13 listed below live under `include/` or `modules/` (11 Skia headers, 2 third-party skcms internals). The remaining 102 are `src/`, `bench/`, `tests/` and `tools/` internals (Skia rewrote `SkPicture`'s internals — `SkBigPicture` deleted, `SkCachedData`, `SkPicturePriv` —, reworked `GrRenderTask`/`GrResourceAllocator` in Ganesh and the graphite `DrawList*`/`Renderer`/`Geometry` code, and added `sparse_strips/` and `src/gpu/graphite/geom/`). None of those are reachable through `skia-bindings`/`skia-safe`, so the m153 doc corpus stays valid for every header that did not change.
-
-| Changed header | Rust counterpart | Doc status |
-|---|---|---|
-| `include/core/SkMilestone.h` (`153`→`154`) | `core/milestone.rs` | ✅ `MILESTONE = 154` (no prose) |
-| `include/core/SkPicture.h` | `core/picture.rs` | ✅ empty-picture note and `nested` parameter doc ported |
-| `include/gpu/ganesh/GrDirectContext.h` | `gpu/ganesh/direct_context.rs`, `gpu/ganesh/types.rs` | ✅ prose ported; the flush methods return `Result<SemaphoresSubmitted, FlushError>` |
-| `include/gpu/graphite/ContextOptions.h` | `gpu/graphite/context_options.rs` | ✅ field prose ported |
-| `modules/skshaper/include/SkShaper.h` | `modules/shaper.rs` | ✅ Rust wrapper documented (new `Options` API) |
-| `include/gpu/ganesh/SkSurfaceGanesh.h` | `gpu/ganesh/surface_ganesh.rs` | Flush/FlushAndSubmit not wrapped (pre-existing) |
-| `include/gpu/graphite/GraphiteTypes.h` | — | not wrapped (`DrawTypeFlags`, `Precompile`) |
-| `include/private/chromium/GrVkSecondaryCBDrawContext.h` | — | not wrapped (private/chromium) |
-| `include/core/SkSerialProcs.h` | — | not wrapped (TODO in `picture.rs`, `flattenable.rs`) |
-| `modules/skottie/include/SkottieProperty.h`, `TextShaper.h` | — | not wrapped (`TextPropertyValue`, `ShapingProps`) |
-| `modules/skcms/src/*.h` | — | third-party internals; upstream added `modules/skcms/LICENSE` |
-
-Upstream added **no** public header and removed none (the only `--diff-filter=ADR` hit under `include/`+`modules/` is the skcms `LICENSE`).
-
-## Resolved in the m154 update
-
-- `core/picture.rs`: `approximateOpCount()`'s *"If 0 is returned, we say the SkPicture is "empty" meaning its cullRect is the result of an SkRect::MakeEmpty()."* is ported to `approximate_op_count()`, and `approximate_op_count_nested()` now carries the `nested` parameter doc it was missing entirely.
-- `gpu/graphite/context_options.rs`: the `fUseDrawListLayer` prose is ported to both accessors.
-- `gpu/ganesh`: `flush_and_submit()` and `flush_submit_and_sync_cpu()` reach `FlushResult` through one `C_GrDirectContext_flushAndSubmit` shim that takes a `GrSyncCpu`, matching upstream's `flushAndSubmit(sync)`; `FlushResult` is `#[must_use]` and crate-internal (only the flush methods consume it, and they report a failure as a `FlushError`).
-- `gpu/ganesh`: all ten flush methods return `Result<SemaphoresSubmitted, FlushError>`. `FlushError` is a rust-skia type with no C++ counterpart (rationale under the `FlushResult` bullet in *m154 header docs already correctly ported*).
-- The temporary `From<FlushResult> for SemaphoresSubmitted` conversion and `Default for FlushResult` were dropped before the m154 release: nothing in the tree used them, and the conversion silently dropped `submitted`.
-
-## Open follow-ups
-
-- The `GrDirectContext.h` prose for `flushAndSubmit(SkSurface*, GrSyncCpu)` — *"Call to ensure all reads/writes of the surface have been issued to the underlying 3D API. Skia will correctly order its own draws and pixel operations. This must be used to ensure correct ordering when the surface backing store is accessed outside Skia (e.g. direct use of the 3D API or a windowing system). This is equivalent to calling ::flush with a default GrFlushInfo followed by ::submit(syncCpu). Has no effect on a CPU-backed surface."* — is not ported to `flush_and_submit_surface()` (which carries only a shorter paraphrase).
-- `SkSurfaces::Flush` / `SkSurfaces::FlushAndSubmit` (`gpu/ganesh/SkSurfaceGanesh.h`, now returning `GrDirectContext::FlushResult`) have no C wrapper and no Rust API at all; their C++ prose (*"Clients should strive to call GrDirectContext::flush directly. However, there exist some places where the GrDirectContext is hard to find, these helpers allow for the flushing of the provided surface. This is a no-op if the surface is nullptr or not GPU backed."*) has no Rust counterpart.
-- `GrDirectContext::flush(SkSurface*)` (default-info overload, documented *"Flushes the given surface with the default GrFlushInfo. Has no effect on a CPU-backed surface."*) is not wrapped; Rust exposes only `flush_surface()` via `flushSurfaceWithAccess(NoAccess, default)`.
-- Doc-convention note: upstream folded the *"If the return is GrSemaphoresSubmitted::kYes …"* blocks into *"If FlushResult.fSubmitted is …"*. The Rust flush docs follow that convention, adapted to what the methods return: `Ok` carries the `SemaphoresSubmitted` value, `Err` carries a `FlushError` whose `submitted` field carries the same information.
-
-## m154 header docs already correctly ported (verified against the m154 headers)
-
-- `gpu/ganesh/types.rs`: `FlushResult` struct overview *"Result of a Ganesh flush call. A flush can be successful with or without any semaphores being flushed. In some circumstances an unsuccessful flush can still have flushed the semaphores, but the rendering results should be discarded."* ✅ plus both field docs (`success`, `submitted`) ✅. The type is `#[must_use]` and crate-internal (`pub(crate)`, deliberately *not* re-exported through `gpu.rs`), so its ported docs do not appear in the public API; it stays the native mirror, and the flush methods map it to `Result<SemaphoresSubmitted, FlushError>` so that a failed flush cannot be overlooked. `FlushError` is not a Skia type — upstream reports success and semaphore submission as two independent fields, which makes a failure read like an ordinary status check. `Result<SemaphoresSubmitted, ()>` was rejected because it drops `submitted` in exactly the case where the rendering results must be discarded (and it does not pass `clippy::result_unit_err` under CI's `-D warnings`).
-- `gpu/graphite/context_options.rs`: contributor docs plus the new `use_draw_list_layer` accessor pair; the `fUseDrawListLayer` field prose is ported to both accessors.
-- `modules/shaper.rs`: new `SkShaper::Options` (upstream comment: width = *"Width available for horizontal layout, before wrapping kicks in."*; tracking = *"Extra advance added after each glyph, expressed as a fraction of the font size (i.e. em units, thus it scales with the text). It applies on top of font kerning and participates in line breaking."*) is covered by `shape_with_iterators_and_features_and_options(…, width, tracking, …)`; the doc explains tracking as "glyph tracking (letter spacing) in addition to the width available for horizontal layout" without quoting the em-unit comment. The underlying `SkShaper_Options` struct is bindgen-generated but never re-exported: the wrapper passes `width`/`tracking` as separate scalars, so there are no Rust fields to document.
-- `core/picture.rs`: unchanged m153 docs are still correct against m154 for `playback`, `cull_rect`, `from_data`/`from_bytes`, `serialize`, `new_placeholder`, `approximate_bytes_used`, `to_shader` (upstream only reflowed parameters, made `playback`/`cullRect`/`approximateOpCount`/`approximateBytesUsed` non-virtual, and replaced the `SkBigPicture` subclass hooks with an `SkRecord`-based private constructor — none of that changes the documented prose).
-
-## m154: nothing to port (verified)
-
-- `SkPicture` class overview (`\class SkPicture …`) and `SkPicture::AbortCallback` have no Rust counterpart at all (the AbortCallback API is a standing TODO in `picture.rs`), so their C++ prose remains unported by design, not by omission.
-- `SkSerialProcs.h` / `SkDeserialProcs`: still unwrapped (`MakeFromData`/`serialize` take no procs); the m154 change only dropped the `SK_LEGACY_DESERIAL_IMAGE_PROC` guard and added a `std::optional<SkAlphaType>` parameter. Nothing to port until the procs API is wrapped.
-- `GraphiteTypes.h`: `DrawTypeFlags` is not wrapped (`Precompile` has no binding either), so `kDrawMesh`'s new pipeline-label comments and the `Tris*`→`Pos*` `VerticesRenderStep` renames are out of scope.
-- `GrVkSecondaryCBDrawContext.h`: private/chromium, not wrapped — its `flush()` → `GrDirectContext::FlushResult` change needs no Rust work.
-- `SkottieProperty::TextPropertyValue::fTextTracking` and `TextShaper::ShapingProps::fTextTracking`: none of `TextPropertyValue`/`ShapingProps`/`SkottieProperty` is wrapped by `skia-safe`, so the new field comments have no Rust surface.
-
----
-
-# Async read pixels (PR rust-skia/rust-skia#1346, follow-up to #1343, 2026-10-10, milestone m155)
-
-Wrappers added together with their docs; the PR is open and its branch may still be rebased, so commits are not listed yet.
-
-| C++ header | Rust counterpart | Doc status |
-|---|---|---|
-| `include/core/SkImage.h` `AsyncReadResult` | `core/image.rs` `AsyncReadResult` | ✅ class doc + `count`/`data`/`rowBytes` ported; class doc names the `Image` methods (the `Surface` ones mirror them) |
-| `include/core/SkImage.h` `asyncRescaleAndReadPixels`, `…YUV420`, `…YUVA420` | `core/image.rs` `Image::async_rescale_and_read_pixels*` | ✅ ported in full; `ReadPixelsCallback` + `ReadPixelsContext` collapse into the Rust `callback` parameter, so the `context` parameter doc is dropped |
-| `include/core/SkSurface.h` `asyncRescaleAndReadPixels`, `…YUV420`, `…YUVA420` | `core/surface.rs` `Surface::async_rescale_and_read_pixels*` | ✅ ported in full, same adaptation |
-| `include/core/SkImage.h` `RescaleGamma`, `RescaleMode` | `core/image.rs` re-exports | C++ has no docs → left undocumented |
-
-Rust-specific additions (no C++ counterpart; they document the wrapper's contract):
-- every method: *"`callback` is called exactly once: before this function returns, from `DirectContext::check_async_work_completion()`, or when the context is dropped. A panic in `callback` aborts the process."* (exactly-once verified against Skia's `SkSurface.cpp`/`SkImage.cpp` early returns, Ganesh `SurfaceContext::AsyncReadPixelContext`, `GrGpu::~GrGpu` and `AutoCallback`).
-- `Image::async_rescale_and_read_pixels()` and `…_yuv420()`: *"`callback` must be [`Send`] because a GPU-backed [`Image`] calls back on the thread of its context."* (`Image` is `Send + Sync`, `Surface` is not, so only the `Image` methods carry the bound).
-- `Image::async_rescale_and_read_pixels_yuv420()`: *"Raster and Graphite images do not support this read and call back with `None`."* (`SkImage_Raster` and Graphite `Image_Base` fall back to a `nullptr` callback).
-- `Surface::async_rescale_and_read_pixels_yuv420()`: *"Raster and Graphite surfaces do not support this read and call back with `None`."* (`SkSurface_Base` and `Surface_Graphite` call back with `nullptr`).
-- `AsyncReadResult` and `AsyncReadResult::data()`: the data/pointer is invalidated when the GPU context is abandoned or dropped (from the method docs in `SkSurface.h`/`SkImage.h`).
-
-Open: `skgpu::graphite::Context` stays plain text, as in the neighbouring `read_pixels` docs, because the CI doc feature set does not enable `graphite` and a link would not resolve.
-
----
-
-# m157 update (2026-11-03)
-
-Milestone m157: crates `0.157.0`, Skia submodule tag `m157.2`. The PR is rust-skia/rust-skia#1351. The docs of the new and changed m157 items are ported completely from the m157 headers:
-
-- `ContextOptions::thread_safe_shared_resources()`, from `fThreadSafeSharedResources` in `include/core/SkContextOptions.h`. The C++ sentence about setting the flag to false is left out, because rust-skia has no setter for it. Nothing in m157 reads the flag, and turning it off would make the `Send + Sync` wrappers of cached objects unsound.
-- `graphite::Context::set_mutable_state()`, from `setMutableState()` in `include/gpu/graphite/Context.h`.
-- `Subsampling`, whose doc gained the `PlaneConfig::YUYV` exception in `include/core/SkYUVAInfo.h`.
-- `Paragraph::get_rects_for_placeholders()`, from `getRectsForPlaceholders()` in `modules/skparagraph/include/Paragraph.h`.
-
----
-
-# m158 update (2026-11-13)
-
-Milestone m158: crates `0.158.0`, Skia submodule tag `m158.2`. The PR is rust-skia/rust-skia#1357. The docs of the new and changed m158 items are ported completely from the m158 headers:
-
-- `ParagraphStyle::soft_hyphen_string()` and `set_soft_hyphen_string()`, from the comment on `getSoftHyphenString()` in `modules/skparagraph/include/ParagraphStyle.h`. The getter carries the first two sentences of that comment. The setter carries its last sentence, that the string has no effect when soft hyphen rendering is disabled.
-- `ParagraphStyle::height()` and `set_height()`, whose `#[deprecated]` note comes from the `DEPRECATED` comment in `modules/skparagraph/include/ParagraphStyle.h`. The C++ sentence "Kept until clients stop calling it" is left out, because the attribute itself says that.
-- `webp_encoder::Options::method`, from `fMethod` in `include/encode/SkWebpEncoder.h`. The sentence that a value above 6 makes encoding fail is rust-skia's own.
-- `make_ganesh()` of the `d3d`, `gl`, `mtl`, and `vk` Ganesh modules and `make_graphite()` of the `mtl` and `vk` Graphite modules, from `SkContexts::MakeGanesh()` and `SkContexts::MakeGraphite()` in the backend headers under `include/gpu/ganesh/` and `include/gpu/graphite/`. The sentence that `None` selects Skia's default options is rust-skia's own.
 
 ---
 
