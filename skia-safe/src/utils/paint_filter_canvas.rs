@@ -1,8 +1,8 @@
-use std::{
-    ffi::{CStr, c_char, c_void},
-    fmt,
-    ops::Deref,
-};
+use std::ffi::{CStr, c_char, c_void};
+use std::fmt;
+use std::mem::ManuallyDrop;
+use std::ops::Deref;
+use std::ptr;
 
 use skia_bindings::{self as sb, SkData, SkPaint, SkRect};
 
@@ -49,33 +49,46 @@ impl<F: Fn(&mut Paint) -> bool> PaintFilter for F {
 ///   inside it is filtered. Use [`crate::Picture::playback`] to filter its contents.
 /// - Image draws made without a paint are filtered with a default one.
 pub struct PaintFilterCanvas<'a, F: PaintFilter + 'a> {
-    // Declared first, so the native canvas, which calls the filter, is dropped before it.
-    canvas: OwnedCanvas<'a>,
-    // Boxed, so its address stays the same when the `PaintFilterCanvas` is moved.
-    filter: Box<F>,
+    canvas: ManuallyDrop<OwnedCanvas<'a>>,
+    // The native canvas keeps a pointer to the filter, so the filter lives on the heap, where its
+    // address stays the same when the `PaintFilterCanvas` moves. It is held through a raw pointer
+    // instead of a `Box`, because moving a `Box` asserts unique access to its contents, which would
+    // invalidate the pointer the native canvas holds.
+    filter: ptr::NonNull<F>,
 }
 
 impl<'a, F: PaintFilter + 'a> PaintFilterCanvas<'a, F> {
     /// Creates a canvas that draws to `target`, filtering every paint with `filter`.
     pub fn new(target: &'a Canvas, filter: F) -> Self {
-        let filter = Box::new(filter);
+        let filter = ptr::NonNull::new(Box::into_raw(Box::new(filter))).unwrap();
         let native = unsafe {
             sb::C_RustPaintFilterCanvas_new(
                 target.native_ptr(),
-                &*filter as *const F as *mut c_void,
+                filter.as_ptr().cast(),
                 Some(on_filter_trampoline::<F>),
                 Some(on_draw_annotation_trampoline::<F>),
             )
         };
         Self {
-            canvas: Canvas::own_from_native_ptr(native).unwrap(),
+            canvas: ManuallyDrop::new(Canvas::own_from_native_ptr(native).unwrap()),
             filter,
         }
     }
 
     /// The filter every paint is passed through.
     pub fn filter(&self) -> &F {
-        &self.filter
+        unsafe { self.filter.as_ref() }
+    }
+}
+
+impl<F: PaintFilter> Drop for PaintFilterCanvas<'_, F> {
+    /// Drops the native canvas before the filter, because the native canvas calls the filter
+    /// until it is gone.
+    fn drop(&mut self) {
+        unsafe {
+            ManuallyDrop::drop(&mut self.canvas);
+            drop(Box::from_raw(self.filter.as_ptr()));
+        }
     }
 }
 
@@ -90,7 +103,7 @@ impl<F: PaintFilter> Deref for PaintFilterCanvas<'_, F> {
 impl<F: PaintFilter> fmt::Debug for PaintFilterCanvas<'_, F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PaintFilterCanvas")
-            .field("canvas", &self.canvas)
+            .field("canvas", &*self.canvas)
             .finish()
     }
 }
