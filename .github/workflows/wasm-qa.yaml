@@ -100,13 +100,13 @@ jobs:
       shell: bash
       if: ${{ matrix.runClippy }}
       run: |
-        cargo clippy --release --features "${{ matrix.features }}" --all-targets --target ${{ matrix.target }} -- -D warnings
+        cargo clippy --workspace --release --features "${{ matrix.features }}" --all-targets --target ${{ matrix.target }} -- -D warnings
 
-    - name: 'Test all workspace projects'
+    - name: 'Run tests'
       shell: bash
       if: ${{ matrix.runTests }}
       run: |
-        cargo test --all --release --features "${{ matrix.features }}" --all-targets --target ${{ matrix.target }} -- --nocapture
+        cargo test --workspace --release --features "${{ matrix.features }}" --all-targets --target ${{ matrix.target }} -- --nocapture
 
     - name: 'Generate skia-org example images'
       shell: bash
