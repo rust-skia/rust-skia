@@ -427,6 +427,7 @@ mod utils {
     use static_assertions::*;
     assert_impl_all!(CustomTypefaceBuilder: Send, Sync);
     assert_not_impl_any!(OrderedFontMgr: Send, Sync);
+    assert_not_impl_any!(PaintFilterCanvas<'static, fn(&mut skia_safe::Paint) -> bool>: Send, Sync);
     assert_impl_all!(parse_path::PathEncoding: Send, Sync);
 }
 

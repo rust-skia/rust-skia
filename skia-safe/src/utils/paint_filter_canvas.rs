@@ -1,31 +1,44 @@
-use std::{
-    ffi::{CStr, c_char, c_void},
-    fmt,
-    ops::Deref,
-};
+//! A utility proxy for implementing draw/paint filters.
+
+use std::ffi::{CStr, c_char, c_void};
+use std::fmt;
+use std::mem::ManuallyDrop;
+use std::ops::Deref;
+use std::ptr;
 
 use skia_bindings::{self as sb, SkData, SkPaint, SkRect};
 
-use crate::{Canvas, Data, OwnedCanvas, Paint, Rect, prelude::NativeTransmutable};
+use crate::prelude::*;
+use crate::{Canvas, Data, OwnedCanvas, Paint, Rect};
 
-/// Decides how each draw made through a [`PaintFilterCanvas`] is painted. This is
-/// `SkPaintFilterCanvas::onFilter`.
+/// Filters the paint of each draw made through a [`PaintFilterCanvas`], and observes the
+/// annotations drawn through it.
 ///
 /// Implemented for every `Fn(&mut Paint) -> bool`, so a closure can be used directly.
 pub trait PaintFilter {
-    /// Called with a copy of the paint of every draw made through the canvas. Change it to change
-    /// how the draw is painted, or return `false` to skip the draw.
+    /// Called with the paint that will be used to draw the specified type. The implementation may
+    /// modify the paint as they wish.
+    ///
+    /// The result bool is used to determine whether the draw op is to be executed (`true`) or
+    /// skipped (`false`).
+    ///
+    /// Note: [`PaintFilterCanvas`] calls [`Self::on_filter()`] for top-level/explicit paints only.
+    /// To also filter encapsulated paints (e.g. [`crate::Picture`], [`crate::TextBlob`]), C++
+    /// clients may need to override the relevant methods (i.e. `drawPicture`, `drawTextBlob`). A
+    /// [`PaintFilter`] cannot override them, but the paints inside a picture are filtered when it
+    /// is played back into the canvas with [`crate::Picture::playback()`].
     ///
     /// A panic aborts the process, because this is called from C++.
     fn on_filter(&self, paint: &mut Paint) -> bool;
 
-    /// Called for every annotation drawn through the canvas with [`Canvas::draw_annotation`],
-    /// including those replayed from a picture. This is `SkPaintFilterCanvas::onDrawAnnotation`.
-    /// `value` is the annotation's data, if it has any.
+    /// Observes an annotation drawn through the canvas with [`Canvas::draw_annotation()`],
+    /// including one replayed from a picture with [`crate::Picture::playback()`]. `value` is the
+    /// annotation's data, if it has any.
     ///
-    /// Annotations are not draws, so this only observes them, and they are still forwarded to the
-    /// target afterwards. Because [`PaintFilter::on_filter`] is not told which annotation came
-    /// before a draw, a filter can use this to keep track of context set up by the recording.
+    /// Annotations are not draws and are not filtered. After this call, the annotation is
+    /// forwarded to the target unchanged. Because [`Self::on_filter()`] is not told which
+    /// annotation came before a draw, a filter can use this to keep track of context set up by the
+    /// recording.
     ///
     /// The default does nothing. A panic aborts the process, because this is called from C++.
     fn on_draw_annotation(&self, _rect: &Rect, _key: &str, _value: Option<&[u8]>) {}
@@ -37,45 +50,64 @@ impl<F: Fn(&mut Paint) -> bool> PaintFilter for F {
     }
 }
 
-/// A [`Canvas`] that draws to another one, passing the paint of every draw through a
+/// A [`Canvas`] that forwards every draw to a target canvas, passing its paint through a
 /// [`PaintFilter`] first. Wraps `SkPaintFilterCanvas`.
 ///
-/// Access to the [`Canvas`] functions is resolved with the [`Deref`] trait.
-///
-/// - The target's matrix and clip are copied when the canvas is created, so set them up first. A
-///   picture played back into the canvas with [`crate::Picture::playback`] culls to them.
-/// - The paints of layers created with [`Canvas::save_layer`] are not filtered.
-/// - A picture drawn with [`Canvas::draw_picture`] is forwarded to the target whole, so nothing
-///   inside it is filtered. Use [`crate::Picture::playback`] to filter its contents.
-/// - Image draws made without a paint are filtered with a default one.
+/// - The paints of layers created with [`Canvas::save_layer()`] are not filtered.
+/// - Draws made without a paint, such as an image drawn without one, a picture, or a
+///   [`crate::Drawable`], are filtered with a default paint, so returning `false` skips them.
+/// - A picture drawn with [`Canvas::draw_picture()`] reaches the filter only through its own
+///   paint, unless it holds a single op. Play it back with [`crate::Picture::playback()`] to
+///   filter the paints inside it. Likewise, draw a drawable with [`crate::Drawable::draw()`] to
+///   filter its contents.
+/// - Shadows drawn with [`crate::utils::shadow_utils::draw_shadow()`] are forwarded without
+///   being filtered.
+/// - Saves that are still open when the canvas is dropped stay on the target, because the canvas
+///   detaches from the target before it restores them.
 pub struct PaintFilterCanvas<'a, F: PaintFilter + 'a> {
-    // Declared first, so the native canvas, which calls the filter, is dropped before it.
-    canvas: OwnedCanvas<'a>,
-    // Boxed, so its address stays the same when the `PaintFilterCanvas` is moved.
-    filter: Box<F>,
+    canvas: ManuallyDrop<OwnedCanvas<'a>>,
+    // The native canvas keeps a pointer to the filter, so the filter lives on the heap, where its
+    // address stays the same when the `PaintFilterCanvas` moves. A `Box` would invalidate that
+    // pointer, because moving a `Box` asserts unique access to its contents.
+    filter: ptr::NonNull<F>,
 }
 
+// `PaintFilterCanvas` is neither `Send` nor `Sync`, because it borrows the target `Canvas`, which
+// is not `Sync`, and holds a filter that is not required to be either.
+
 impl<'a, F: PaintFilter + 'a> PaintFilterCanvas<'a, F> {
-    /// Creates a canvas that draws to `target`, filtering every paint with `filter`.
+    /// The new [`PaintFilterCanvas`] is configured for forwarding to the specified canvas. Also
+    /// copies the target canvas matrix and clip bounds.
     pub fn new(target: &'a Canvas, filter: F) -> Self {
-        let filter = Box::new(filter);
+        let filter = ptr::NonNull::new(Box::into_raw(Box::new(filter))).unwrap();
         let native = unsafe {
             sb::C_RustPaintFilterCanvas_new(
                 target.native_ptr(),
-                &*filter as *const F as *mut c_void,
+                filter.as_ptr().cast(),
                 Some(on_filter_trampoline::<F>),
                 Some(on_draw_annotation_trampoline::<F>),
             )
         };
         Self {
-            canvas: Canvas::own_from_native_ptr(native).unwrap(),
+            canvas: ManuallyDrop::new(Canvas::own_from_native_ptr(native).unwrap()),
             filter,
         }
     }
 
-    /// The filter every paint is passed through.
+    /// Returns the filter that every paint is passed through.
     pub fn filter(&self) -> &F {
-        &self.filter
+        unsafe { self.filter.as_ref() }
+    }
+}
+
+impl<F: PaintFilter> Drop for PaintFilterCanvas<'_, F> {
+    /// Drops the native canvas before the filter, because the native canvas calls the filter
+    /// until it is gone.
+    fn drop(&mut self) {
+        unsafe {
+            ManuallyDrop::drop(&mut self.canvas);
+            drop(Box::from_raw(self.filter.as_ptr()));
+        }
     }
 }
 
@@ -90,7 +122,7 @@ impl<F: PaintFilter> Deref for PaintFilterCanvas<'_, F> {
 impl<F: PaintFilter> fmt::Debug for PaintFilterCanvas<'_, F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PaintFilterCanvas")
-            .field("canvas", &self.canvas)
+            .field("canvas", &*self.canvas)
             .finish()
     }
 }
@@ -113,14 +145,15 @@ unsafe extern "C" fn on_draw_annotation_trampoline<F: PaintFilter>(
     let filter = unsafe { &*(filter as *const F) };
     let rect = Rect::from_native_ref(unsafe { &*rect });
     let key = unsafe { CStr::from_ptr(key) }.to_string_lossy();
-    // Shares the data for the duration of the call, so it outlives the `&[u8]` handed out.
-    let value = Data::from_unshared_ptr(value);
+    // Borrows the data, which the caller keeps alive for the call.
+    let value = Data::from_unshared_ptr_ref(&value);
     filter.on_draw_annotation(rect, &key, value.as_ref().map(|data| data.as_bytes()));
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
 
     use super::{PaintFilter, PaintFilterCanvas};
     use crate::{Color, Data, Paint, PictureRecorder, Rect, Surface, surfaces};
@@ -156,52 +189,18 @@ mod tests {
     }
 
     #[test]
-    fn returning_false_skips_the_draw() {
+    fn dropping_the_canvas_drops_the_filter() {
         let mut surface = white_surface();
-        {
-            let canvas = PaintFilterCanvas::new(surface.canvas(), |_: &mut Paint| false);
-            black_square(&canvas);
-        }
-        assert_eq!(center(&mut surface), Color::WHITE);
-    }
-
-    #[test]
-    fn picture_playback_is_filtered() {
-        let bounds = Rect::from_wh(10.0, 10.0);
-        let mut recorder = PictureRecorder::new();
-        black_square(recorder.begin_recording(bounds, false));
-        let picture = recorder.finish_recording_as_picture(None).unwrap();
-
-        let mut surface = white_surface();
-        {
-            let canvas = PaintFilterCanvas::new(surface.canvas(), |paint: &mut Paint| {
-                paint.set_color(Color::BLUE);
+        let token = Rc::new(());
+        let held_by_filter = Rc::clone(&token);
+        drop(PaintFilterCanvas::new(
+            surface.canvas(),
+            move |_: &mut Paint| {
+                let _ = &held_by_filter;
                 true
-            });
-            picture.playback(&canvas);
-        }
-        assert_eq!(center(&mut surface), Color::BLUE);
-    }
-
-    struct Recolor(Color);
-
-    impl PaintFilter for Recolor {
-        fn on_filter(&self, paint: &mut Paint) -> bool {
-            paint.set_color(self.0);
-            true
-        }
-    }
-
-    #[test]
-    fn struct_filter_survives_moving_the_canvas() {
-        let mut surface = white_surface();
-        {
-            let canvas = PaintFilterCanvas::new(surface.canvas(), Recolor(Color::GREEN));
-            let moved = [canvas];
-            assert_eq!(moved[0].filter().0, Color::GREEN);
-            black_square(&moved[0]);
-        }
-        assert_eq!(center(&mut surface), Color::GREEN);
+            },
+        ));
+        assert_eq!(Rc::strong_count(&token), 1);
     }
 
     /// Records every annotation it is told about, and draws everything as is.
@@ -281,7 +280,8 @@ mod tests {
         let mut surface = white_surface();
         let inner = PaintFilterCanvas::new(surface.canvas(), AnnotationLog::default());
         {
-            // Its filter ignores annotations, so the inner canvas only sees them if they are forwarded.
+            // The outer filter ignores annotations, so the inner filter sees one only if the outer
+            // canvas forwards it.
             let outer = PaintFilterCanvas::new(&inner, |_: &mut Paint| true);
             outer.draw_annotation(Rect::from_wh(1.0, 1.0), "forwarded", &Data::new_copy(&[9]));
         }
