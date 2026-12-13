@@ -26,6 +26,7 @@ mod buffer;
 mod convert;
 mod device;
 mod encoder;
+mod expand_resolve;
 mod future;
 mod gles_polyfill;
 mod handle;

@@ -522,7 +522,16 @@ unsafe fn depth_stencil(c: &sb::WGPUDepthStencilState) -> wgpu::DepthStencilStat
 
 /// Converts a color target. A target with an undefined format is an unused attachment slot.
 unsafe fn color_target(c: &sb::WGPUColorTargetState) -> Option<wgpu::ColorTargetState> {
-    unsafe { convert::no_chain(c.nextInChain, "WGPUColorTargetState") };
+    // Dawn needs this to build pipelines that are compatible with `ExpandResolveTexture` passes.
+    // The emulation doesn't change the pass layout, so the shim can ignore it.
+    let mut chain = c.nextInChain as *const sb::WGPUChainedStruct;
+    while let Some(chained) = unsafe { chain.as_ref() } {
+        match chained.sType {
+            sb::WGPUSType::WGPUSType_ColorTargetStateExpandResolveTextureDawn => {}
+            other => panic!("WGPUColorTargetState chains the unsupported extension {other:?}"),
+        }
+        chain = chained.next;
+    }
     let format = convert::texture_format(c.format)?;
     let component = |b: &sb::WGPUBlendComponent| wgpu::BlendComponent {
         src_factor: convert::blend_factor(b.srcFactor, wgpu::BlendFactor::One),

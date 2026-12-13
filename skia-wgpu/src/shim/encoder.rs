@@ -4,7 +4,7 @@
 //! handles to both. `forget_lifetime` removes the borrow, and `wgpu` then checks at runtime that
 //! the encoder is not used while a pass is open, as WebGPU requires anyway.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use skia_bindings as sb;
 
@@ -12,6 +12,7 @@ use super::base_vertex::{self, BaseVertexEmulation};
 use super::binding::BindGroup;
 use super::buffer::Buffer;
 use super::device::Device;
+use super::expand_resolve::ExpandResolve;
 use super::handle::{Handle, get_optional, handles};
 use super::pipeline::{ComputePipeline, RenderPipeline};
 use super::texture::{Texture, TextureView};
@@ -26,6 +27,8 @@ pub struct CommandEncoder {
     encoder: Mutex<Option<wgpu::CommandEncoder>>,
     /// Whether its render passes emulate the base vertex (see `base_vertex`).
     emulates_base_vertex: bool,
+    /// The device's `ExpandResolveTexture` emulation, if any.
+    expand_resolve: Option<Arc<ExpandResolve>>,
 }
 
 /// Behind a `WGPUCommandBuffer`: the command buffer until `wgpuQueueSubmit` takes it.
@@ -106,6 +109,7 @@ pub unsafe extern "C" fn wgpuDeviceCreateCommandEncoder(
     CommandEncoder {
         encoder: Mutex::new(Some(encoder)),
         emulates_base_vertex: base_vertex::is_needed(device.backend),
+        expand_resolve: device.expand_resolve.clone(),
     }
     .into_handle()
 }
@@ -156,13 +160,45 @@ pub unsafe extern "C" fn wgpuCommandEncoderBeginRenderPass(
 ) -> sb::WGPURenderPassEncoder {
     let d = unsafe { &*descriptor };
     unsafe { convert::no_chain(d.nextInChain, "WGPURenderPassDescriptor") };
-    let color_attachments: Vec<Option<wgpu::RenderPassColorAttachment>> =
-        unsafe { convert::slice(d.colorAttachments, d.colorAttachmentCount) }
-            .iter()
-            .map(|attachment| unsafe { color_attachment(attachment) })
-            .collect();
+    let encoder = unsafe { CommandEncoder::get(encoder) };
+    let c_color_attachments = unsafe { convert::slice(d.colorAttachments, d.colorAttachmentCount) };
+    let color_attachments: Vec<Option<wgpu::RenderPassColorAttachment>> = c_color_attachments
+        .iter()
+        .map(|attachment| unsafe { color_attachment(attachment) })
+        .collect();
     let depth_stencil_attachment = unsafe { d.depthStencilAttachment.as_ref() }
         .map(|attachment| unsafe { depth_stencil_attachment(attachment) });
+    let expansion = c_color_attachments
+        .iter()
+        .position(|attachment| attachment.loadOp == sb::WGPULoadOp::WGPULoadOp_ExpandResolveTexture)
+        .map(|index| {
+            let attachment = color_attachments[index]
+                .as_ref()
+                .expect("ExpandResolveTexture on an unused color attachment");
+            assert_eq!(
+                color_attachments.len(),
+                1,
+                "ExpandResolveTexture in a pass with more than one color attachment"
+            );
+            let expand_resolve = encoder
+                .expand_resolve
+                .as_ref()
+                .expect("ExpandResolveTexture, which the device doesn't report");
+            let target = attachment
+                .resolve_target
+                .expect("ExpandResolveTexture without a resolve target");
+            let depth_stencil_format = depth_stencil_attachment
+                .as_ref()
+                .map(|attachment| attachment.view.texture().format());
+            encoder.with(|encoder| {
+                expand_resolve.prepare(
+                    encoder,
+                    target,
+                    attachment.view.texture().sample_count(),
+                    depth_stencil_format,
+                )
+            })
+        });
     let timestamp_writes = unsafe { d.timestampWrites.as_ref() }.map(|writes| {
         let (query_set, beginning, end) = unsafe { timestamp_writes(writes) };
         wgpu::RenderPassTimestampWrites {
@@ -173,7 +209,6 @@ pub unsafe extern "C" fn wgpuCommandEncoderBeginRenderPass(
     });
     let occlusion_query_set =
         unsafe { get_optional::<QuerySet, _>(d.occlusionQuerySet) }.map(|q| &q.set);
-    let encoder = unsafe { CommandEncoder::get(encoder) };
     let base_vertex = encoder
         .emulates_base_vertex
         .then(BaseVertexEmulation::default);
@@ -189,11 +224,12 @@ pub unsafe extern "C" fn wgpuCommandEncoderBeginRenderPass(
             })
             .forget_lifetime()
     });
+    let mut pass = compat::render_pass(pass);
+    if let Some(expansion) = expansion {
+        expansion.draw(&mut pass);
+    }
     RenderPassEncoder {
-        pass: Mutex::new(Some(ActiveRenderPass {
-            pass: compat::render_pass(pass),
-            base_vertex,
-        })),
+        pass: Mutex::new(Some(ActiveRenderPass { pass, base_vertex })),
     }
     .into_handle()
 }
@@ -639,11 +675,16 @@ unsafe fn color_attachment<'a>(
 ) -> Option<wgpu::RenderPassColorAttachment<'a>> {
     unsafe { convert::no_chain(c.nextInChain, "WGPURenderPassColorAttachment") };
     let view = unsafe { get_optional::<TextureView, _>(c.view) }?;
+    // The cleared attachment is filled by the first draw of the pass (see `expand_resolve`).
+    let load = match c.loadOp {
+        sb::WGPULoadOp::WGPULoadOp_ExpandResolveTexture => sb::WGPULoadOp::WGPULoadOp_Clear,
+        load => load,
+    };
     Some(wgpu::RenderPassColorAttachment {
         view: &view.view,
         depth_slice: convert::count(c.depthSlice),
         resolve_target: unsafe { get_optional::<TextureView, _>(c.resolveTarget) }.map(|v| &v.view),
-        ops: operations(c.loadOp, c.storeOp, convert::color(&c.clearValue))
+        ops: operations(load, c.storeOp, convert::color(&c.clearValue))
             .expect("color attachment without load and store operations"),
     })
 }
@@ -684,8 +725,7 @@ fn operations<V>(
     let load = match load {
         L::WGPULoadOp_Load => wgpu::LoadOp::Load,
         L::WGPULoadOp_Clear => wgpu::LoadOp::Clear(clear),
-        // `ExpandResolveTexture` needs Dawn's `DawnLoadResolveTexture`, which the shim reports as
-        // unsupported.
+        // `color_attachment` handles `ExpandResolveTexture`, which only applies to color.
         other @ (L::WGPULoadOp_Undefined
         | L::WGPULoadOp_ExpandResolveTexture
         | L::WGPULoadOp_Force32) => panic!("unsupported {other:?}"),

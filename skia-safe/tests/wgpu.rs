@@ -13,7 +13,7 @@ use skia_safe::images;
 use skia_safe::wgpu;
 use skia_safe::{
     AlphaType, Canvas, Color, Color4f, ColorType, Data, Font, FontMgr, FontStyle, Image, ImageInfo,
-    Paint, Rect, TileMode,
+    Paint, PaintStyle, PathBuilder, Rect, TileMode,
 };
 
 const SIZE: u32 = 64;
@@ -179,6 +179,62 @@ fn skia_draws_a_wgpu_texture_as_an_image() {
     );
 }
 
+/// Draws a curve, which Skia renders with MSAA, over the existing contents of a texture without
+/// `TEXTURE_BINDING`, like a display's scanout buffer, and of one with `TEXTURE_BINDING` but without
+/// `COPY_SRC`. Loading the contents into the MSAA attachment relies on the shim's
+/// `ExpandResolveTexture` emulation. With every adapter feature, Skia also uses immediates.
+#[test]
+fn skia_draws_with_msaa_over_the_contents_of_a_texture() {
+    for features in [DeviceFeatures::Default, DeviceFeatures::EveryAdapterFeature] {
+        for usage in [
+            wgpu::TextureUsages::COPY_SRC,
+            wgpu::TextureUsages::TEXTURE_BINDING,
+        ] {
+            let Some((device, queue)) = device(features) else {
+                continue;
+            };
+            let backend = device.adapter_info().backend;
+            if !matches!(
+                backend,
+                wgpu::Backend::Vulkan | wgpu::Backend::Metal | wgpu::Backend::Dx12
+            ) {
+                eprintln!("skipped: the shim doesn't emulate ExpandResolveTexture on {backend:?}");
+                return;
+            }
+            let texture = target(&device, usage);
+            let mut context = graphite::wgpu::context_factory::make_wgpu(&device, &queue, None)
+                .expect("no Graphite context for the wgpu device");
+            let mut recorder = context.make_recorder(None).expect("no recorder");
+
+            draw_frame(&mut context, &mut recorder, &texture, |canvas, _| {
+                canvas.clear(Color::RED);
+            });
+            draw_frame(&mut context, &mut recorder, &texture, |canvas, _| {
+                let mut path = PathBuilder::new();
+                path.move_to((4.0, 30.0))
+                    .cubic_to((12.0, 2.0), (20.0, 2.0), (28.0, 30.0));
+                let mut paint = Paint::new(Color4f::from(Color::BLUE), None);
+                paint.set_anti_alias(true);
+                paint.set_style(PaintStyle::Stroke);
+                paint.set_stroke_width(6.0);
+                canvas.draw_path(&path.detach(), &paint);
+            });
+
+            let pixels = read_texture(&device, &queue, &texture);
+            assert_eq!(
+                pixel(&pixels, 16, 9),
+                [0, 0, 255, 255],
+                "{usage:?}: the curve is not drawn"
+            );
+            assert_eq!(
+                pixel(&pixels, 48, 48),
+                [255, 0, 0, 255],
+                "{usage:?}: the texture's contents are lost"
+            );
+        }
+    }
+}
+
 /// A 4 x 4 texture of one color, which Skia can sample.
 fn solid_texture(device: &wgpu::Device, queue: &wgpu::Queue, pixel: [u8; 4]) -> wgpu::Texture {
     let size = wgpu::Extent3d {
@@ -211,6 +267,7 @@ fn solid_texture(device: &wgpu::Device, queue: &wgpu::Queue, pixel: [u8; 4]) -> 
 }
 
 /// Which features and limits `render` requests for its device.
+#[derive(Clone, Copy)]
 enum DeviceFeatures {
     /// The defaults of `wgpu::DeviceDescriptor`.
     Default,
@@ -228,6 +285,22 @@ fn render(
     features: DeviceFeatures,
     draw: impl FnOnce(&Canvas, &mut graphite::Recorder, (&wgpu::Device, &wgpu::Queue)),
 ) -> Option<Vec<u8>> {
+    let (device, queue) = device(features)?;
+    let texture = target(
+        &device,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+    );
+    let mut context = graphite::wgpu::context_factory::make_wgpu(&device, &queue, None)
+        .expect("no Graphite context for the wgpu device");
+    let mut recorder = context.make_recorder(None).expect("no recorder");
+    draw_frame(&mut context, &mut recorder, &texture, |canvas, recorder| {
+        draw(canvas, recorder, (&device, &queue))
+    });
+    Some(read_texture(&device, &queue, &texture))
+}
+
+/// A new `wgpu` device, or `None` with a note, as [`render`] describes.
+fn device(features: DeviceFeatures) -> Option<(wgpu::Device, wgpu::Queue)> {
     let instance = wgpu::Instance::default();
     let Ok(adapter) = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
     else {
@@ -248,8 +321,13 @@ fn render(
             }
         }
     };
-    let (device, queue) = block_on(adapter.request_device(&descriptor)).expect("no wgpu device");
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
+    Some(block_on(adapter.request_device(&descriptor)).expect("no wgpu device"))
+}
+
+/// A texture for Skia to draw into, with `usage` too. [`read_texture`] needs `COPY_SRC` or
+/// `TEXTURE_BINDING`.
+fn target(device: &wgpu::Device, usage: wgpu::TextureUsages) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
         label: Some("skia target"),
         size: wgpu::Extent3d {
             width: SIZE,
@@ -260,33 +338,28 @@ fn render(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST | usage,
         view_formats: &[],
         texture_binding_view_dimension: None,
-    });
+    })
+}
 
-    let mut context = graphite::wgpu::context_factory::make_wgpu(&device, &queue, None)
-        .expect("no Graphite context for the wgpu device");
-    let mut recorder = context.make_recorder(None).expect("no recorder");
-    let mut surface = graphite::wgpu::surfaces::wrap_texture(
-        &mut recorder,
-        &texture,
-        ColorType::RGBA8888,
-        None,
-        None,
-    )
-    .expect("no surface for the wgpu texture");
-    draw(surface.canvas(), &mut recorder, (&device, &queue));
+/// Draws a frame with Graphite into `texture`, over what it holds, and waits for the GPU.
+fn draw_frame(
+    context: &mut graphite::Context,
+    recorder: &mut graphite::Recorder,
+    texture: &wgpu::Texture,
+    draw: impl FnOnce(&Canvas, &mut graphite::Recorder),
+) {
+    let mut surface =
+        graphite::wgpu::surfaces::wrap_texture(recorder, texture, ColorType::RGBA8888, None, None)
+            .expect("no surface for the wgpu texture");
+    draw(surface.canvas(), recorder);
     drop(surface);
 
     let mut recording = recorder.snap().expect("no recording");
     context.insert_recording(&graphite::InsertRecordingInfo::new(&mut recording));
     assert!(context.submit_and_wait(), "submitting to Graphite failed");
-
-    Some(read_texture(&device, &queue, &texture))
 }
 
 fn pixel(pixels: &[u8], x: u32, y: u32) -> [u8; 4] {
@@ -308,8 +381,13 @@ fn checkerboard() -> Image {
     images::raster_from_data(&info, Data::new_copy(&pixels), 16 * 4).unwrap()
 }
 
-/// Copies the texture into a buffer and maps it, with `wgpu` alone.
+/// Copies the texture into a buffer and maps it, with `wgpu` alone. A texture without `COPY_SRC` is
+/// drawn into one that has it first.
 fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
+    if !texture.usage().contains(wgpu::TextureUsages::COPY_SRC) {
+        let copy = draw_copy(device, queue, texture);
+        return read_texture(device, queue, &copy);
+    }
     // `SIZE * 4` is a multiple of the 256 bytes that a texture copy requires per row.
     let bytes_per_row = SIZE * 4;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -345,6 +423,86 @@ fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Text
         .get_mapped_range(..)
         .expect("reading the mapped buffer failed")
         .to_vec()
+}
+
+/// Draws `texture` into a new texture with `COPY_SRC`.
+fn draw_copy(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> wgpu::Texture {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("readback copy"),
+        source: wgpu::ShaderSource::Wgsl(
+            "
+            @group(0) @binding(0) var source: texture_2d<f32>;
+
+            @vertex
+            fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+                let uv = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
+                return vec4f(uv * 2.0 - 1.0, 0.0, 1.0);
+            }
+
+            @fragment
+            fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
+                return textureLoad(source, vec2i(position.xy), 0);
+            }
+            "
+            .into(),
+        ),
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("readback copy"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(texture.format().into())],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("readback copy"),
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&view),
+        }],
+    });
+    let copy = target(device, wgpu::TextureUsages::COPY_SRC);
+    let copy_view = copy.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("readback copy"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &copy_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &bind_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+    queue.submit([encoder.finish()]);
+    copy
 }
 
 /// `wgpu`'s native backends resolve adapter and device requests without polling.
