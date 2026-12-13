@@ -45,13 +45,13 @@
   shell: bash
   if: $[[runClippy]]
   run: |
-    cargo clippy $[[packages]] --release --features "$[[features]]" --all-targets --target $[[target]] -- -D warnings
+    cargo clippy $[[clippyTargets]] --release --features "$[[features]]" --target $[[target]] -- -D warnings
 
 - name: 'Run tests'
   shell: bash
   if: $[[runTests]]
   run: |
-    cargo test $[[packages]] --release --features "$[[features]]" --all-targets --target $[[target]] -- --nocapture
+    cargo test $[[testTargets]] --release --features "$[[features]]" --target $[[target]] -- --nocapture
 
 - name: 'Generate skia-org example images'
   shell: bash

@@ -298,13 +298,13 @@ fn macosx_deployment_target(workflow: &Workflow) -> Option<&'static str> {
 fn render_generic_steps(workflow: &Workflow, _job: &Job) -> String {
     let release_binaries = workflow.kind == WorkflowKind::Release;
 
-    // Release jobs check `skia-safe` alone, with exactly the features they built the binaries for.
-    // Otherwise, other workspace members may add `skia-safe` features, and the binaries no longer
-    // match.
-    let packages = if release_binaries {
-        "-p skia-safe"
+    // Release jobs lint and test only the published `skia-safe` library, with exactly the features
+    // they built the binaries for. Other workspace members may add `skia-safe` features, and the
+    // binaries no longer match.
+    let (clippy_targets, test_targets) = if release_binaries {
+        ("-p skia-safe --lib", "-p skia-safe --lib --tests")
     } else {
-        "--workspace"
+        ("--workspace --all-targets", "--workspace --all-targets")
     };
 
     let template_arguments: &[(&'static str, &str)] = &[
@@ -316,7 +316,8 @@ fn render_generic_steps(workflow: &Workflow, _job: &Job) -> String {
             &config::DEFAULT_ANDROID_API_LEVEL.to_string(),
         ),
         ("features", "${{ matrix.features }}"),
-        ("packages", packages),
+        ("clippyTargets", clippy_targets),
+        ("testTargets", test_targets),
         ("runTests", "${{ matrix.runTests }}"),
         ("runClippy", "${{ matrix.runClippy }}"),
         ("exampleArgs", "${{ matrix.exampleArgs }}"),
