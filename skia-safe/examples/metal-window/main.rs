@@ -5,12 +5,12 @@ fn main() {
     println!("This example is only supported on macos")
 }
 
-#[cfg(all(target_os = "macos", not(feature = "metal")))]
+#[cfg(all(target_os = "macos", not(all(feature = "metal", feature = "ganesh"))))]
 fn main() {
-    println!("To run this example, invoke cargo with --features \"metal\".")
+    println!("To run this example, invoke cargo with --features \"ganesh,metal\".")
 }
 
-#[cfg(all(target_os = "macos", feature = "metal"))]
+#[cfg(all(target_os = "macos", feature = "metal", feature = "ganesh"))]
 fn main() {
     use objc2::{
         rc::{Retained, autoreleasepool},
@@ -125,7 +125,7 @@ fn main() {
     })
 }
 
-#[cfg(all(target_os = "macos", feature = "metal"))]
+#[cfg(all(target_os = "macos", feature = "metal", feature = "ganesh"))]
 mod window {
     use objc2::{rc::Retained, runtime::ProtocolObject};
     use objc2_core_foundation::CGSize;

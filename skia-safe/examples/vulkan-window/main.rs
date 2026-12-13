@@ -1,15 +1,15 @@
-#[cfg(not(feature = "vulkan"))]
+#[cfg(not(all(feature = "vulkan", feature = "ganesh")))]
 fn main() {
-    println!("To run this example, invoke cargo with --features \"vulkan\".")
+    println!("To run this example, invoke cargo with --features \"ganesh,vulkan\".")
 }
 
-#[cfg(feature = "vulkan")]
+#[cfg(all(feature = "vulkan", feature = "ganesh"))]
 mod context;
 
-#[cfg(feature = "vulkan")]
+#[cfg(all(feature = "vulkan", feature = "ganesh"))]
 mod renderer;
 
-#[cfg(feature = "vulkan")]
+#[cfg(all(feature = "vulkan", feature = "ganesh"))]
 fn main() {
     use skia_safe::{Color4f, Paint, Point, Rect};
     use std::sync::Arc;
