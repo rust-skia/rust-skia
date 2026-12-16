@@ -133,6 +133,10 @@ const TEXTURE_USAGES: &[(u64, wgpu::TextureUsages)] = &[
         sb::WGPUTextureUsage_RenderAttachment,
         wgpu::TextureUsages::RENDER_ATTACHMENT,
     ),
+    (
+        sb::WGPUTextureUsage_TransientAttachment,
+        wgpu::TextureUsages::TRANSIENT_ATTACHMENT,
+    ),
 ];
 
 pub fn texture_usages(c: sb::WGPUTextureUsage) -> wgpu::TextureUsages {
