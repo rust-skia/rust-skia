@@ -34,7 +34,7 @@ doctest = false
 # prefixed with "skia-" it names the unpacked root directory, so keep it short because
 # filesystem path sizes are restricted.
 [package.metadata]
-skia = "m159.1"
+skia = "m159.3"
 
 [features]
 default = ["binary-cache", "embed-icudtl", "pdf"]

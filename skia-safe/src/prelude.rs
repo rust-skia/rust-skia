@@ -639,13 +639,67 @@ impl<N: NativeRefCounted> RCHandle<N> {
     }
 }
 
+/// Pins the abort that the Skia fork adds to reference-count increments (issue #1411). Without
+/// it, safe code that leaks clones wraps the count, and a drop frees an object that other handles
+/// still use.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod ref_count_overflow_tests {
+    use std::process::Command;
+    use std::{env, mem, ptr};
+
+    use skia_bindings::SkShader;
+
+    use crate::prelude::{NativeAccess, NativeRefCountedBase};
+    use crate::{Color, shaders};
+
+    /// Marks the child process, which runs the overflow.
+    const CHILD_ENV: &str = "SKIA_SAFE_REF_COUNT_OVERFLOW_CHILD";
+
+    /// Checks that a clone past the maximum count aborts. The abort ends the process, so the test
+    /// runs the overflow in a child copy of the test binary.
+    #[test]
+    fn clone_past_maximum_ref_count_aborts() {
+        if env::var_os(CHILD_ENV).is_some() {
+            overflow_ref_count();
+            return;
+        }
+
+        let module = module_path!().split_once("::").unwrap().1;
+        let test_name = format!("{module}::clone_past_maximum_ref_count_aborts");
+        let output = Command::new(env::current_exe().unwrap())
+            .args([test_name.as_str(), "--exact", "--nocapture"])
+            .env(CHILD_ENV, "1")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{stderr}");
+        assert!(stderr.contains("reference count overflow"), "{stderr}");
+    }
+
+    /// Sets the count of a shader one below the maximum and clones it twice, so the second clone
+    /// aborts.
+    fn overflow_ref_count() {
+        let shader = shaders::color(Color::RED);
+        // The count is a `std::atomic<int32_t>`, whose bindgen type has changed before, so the
+        // write goes through an `i32` pointer.
+        unsafe {
+            let base = SkShader::ref_counted_base_ptr(shader.native_mut_force()).cast_mut();
+            let ref_cnt = ptr::addr_of_mut!((*base).fRefCnt).cast::<i32>();
+            ref_cnt.write(i32::MAX - 1);
+        }
+        mem::forget(shader.clone());
+        mem::forget(shader.clone());
+    }
+}
+
 #[cfg(test)]
 mod rc_handle_tests {
     use std::ptr;
 
     use skia_bindings::{SkFontMgr, SkTypeface};
 
-    use crate::{FontMgr, Typeface, prelude::NativeAccessMut};
+    use crate::prelude::NativeAccessMut;
+    use crate::{FontMgr, Typeface};
 
     #[test]
     fn rc_native_ref_null() {
