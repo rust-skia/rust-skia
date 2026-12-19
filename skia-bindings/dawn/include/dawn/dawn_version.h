@@ -34,7 +34,7 @@
 // bits for the minor version.
 #define DAWN_MAKE_VERSION(major, minor) ((UINT64_C(major) << UINT64_C(40)) | UINT64_C(minor))
 #define DAWN_MAJOR_VERSION 1
-#define DAWN_MINOR_VERSION 2026101200
+#define DAWN_MINOR_VERSION 2026102200
 #define DAWN_VERSION DAWN_MAKE_VERSION(DAWN_MAJOR_VERSION, DAWN_MINOR_VERSION)
 
 #ifdef __cplusplus
@@ -43,7 +43,7 @@
 namespace dawn {
 
 // The version is a 20-byte SHA1 hash. If the hash is not available, it is all zeros.
-static constexpr std::array<uint8_t, 20> kDawnVersion = { 0x72, 0xae, 0xe7, 0x49, 0x75, 0xda, 0xc1, 0x27, 0x09, 0x1e, 0xc4, 0x30, 0xb3, 0x40, 0x3a, 0xf9, 0x41, 0xb2, 0xd0, 0x84 };
+static constexpr std::array<uint8_t, 20> kDawnVersion = { 0xaf, 0xde, 0xef, 0x94, 0x91, 0x22, 0x88, 0x22, 0x57, 0x99, 0x3a, 0xc2, 0xd1, 0x54, 0xb6, 0x40, 0x95, 0x94, 0x93, 0x86 };
 
 }  // namespace dawn
 #endif  // __cplusplus

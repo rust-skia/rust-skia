@@ -138,6 +138,16 @@ impl Context {
         unsafe { sb::C_Context_isDeviceLost(self.native()) }
     }
 
+    /// Checks if the underlying backend reported an out-of-memory error. If this returns `true` it
+    /// is reset and will return `false` until another out-of-memory error is reported by the
+    /// backend.
+    ///
+    /// Currently this is only implemented for Vulkan, which reports `true` if
+    /// `VK_ERROR_OUT_OF_HOST_MEMORY` or `VK_ERROR_OUT_OF_DEVICE_MEMORY` has occurred.
+    pub fn oomed(&mut self) -> bool {
+        unsafe { sb::C_Context_oomed(self.native_ptr()) }
+    }
+
     /// Updates the backend texture's mutable state (e.g. Vulkan layout and queue family index)
     /// and records the necessary barriers/transitions on the active command buffer.
     pub fn set_mutable_state(
