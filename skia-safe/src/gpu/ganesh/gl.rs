@@ -7,7 +7,7 @@ pub mod extensions;
 pub mod interface;
 #[cfg(feature = "egl")]
 pub mod make_egl_interface;
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "tvos"))]
 pub mod make_ios_interface;
 #[cfg(target_os = "macos")]
 pub mod make_mac_interface;

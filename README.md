@@ -25,6 +25,7 @@ This project provides _up to date_ safe bindings that bridge idiomatic Rust with
   - [On FreeBSD](#on-freebsd)
   - [For Android](#for-android)
   - [For iOS](#for-ios)
+  - [For tvOS](#for-tvos)
   - [For visionOS](#for-visionos)
   - [For WebAssembly](#for-webassembly)
   - [Skia](#skia)
@@ -225,6 +226,10 @@ _Notes:_
 ### For iOS
 
 Compilation to iOS is supported on macOS targeting the iOS simulator (`--target x86_64-apple-ios` and `--target aarch64-apple-ios-sim`) and 64 bit ARM devices (`--target aarch64-apple-ios`). The ARM64**e** architecture is [not supported yet](https://github.com/rust-lang/rust/issues/73628).
+
+### For tvOS
+
+Compilation to tvOS is supported on macOS targeting tvOS devices (`--target aarch64-apple-tvos`) and the tvOS simulator (`--target aarch64-apple-tvos-sim` and `--target x86_64-apple-tvos`). These are Rust [tier 3 targets](https://doc.rust-lang.org/rustc/platform-support.html), so a nightly toolchain and `-Z build-std` are required, and the tvOS SDK must be installed via Xcode. Prebuilt binaries are not provided; Skia is built from source using its `target_os = "tvos"` GN configuration against the `appletvos` / `appletvsimulator` SDK.
 
 ### For visionOS
 

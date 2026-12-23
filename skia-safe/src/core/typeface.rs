@@ -416,11 +416,21 @@ impl Typeface {
 /// A raw CoreText `CTFontRef`.
 ///
 /// Cast from or to the `CTFont` type of the CoreText crate of your choice.
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "visionos"))]
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "tvos",
+    target_os = "visionos"
+))]
 pub type CTFontRef = *const std::ffi::c_void;
 
 /// ports/SkTypeface_mac.h
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "visionos"))]
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "tvos",
+    target_os = "visionos"
+))]
 impl Typeface {
     /// Returns a new reference to the typeface for the specified `CTFontRef`.
     ///
@@ -547,7 +557,12 @@ mod tests {
         }
     }
 
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "visionos"))]
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "tvos",
+        target_os = "visionos"
+    ))]
     mod ct_font {
         use std::ffi::{CString, c_char, c_void};
 
