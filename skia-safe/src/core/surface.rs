@@ -169,9 +169,9 @@ impl NativeRefCountedBase for SkSurface {
     type Base = SkRefCntBase;
 }
 
-// SAFETY: A raster surface shares its pixels only with image snapshots, and copies them before it
-// draws while a snapshot exists. GPU surfaces are excluded, because they share their GPU context or
-// recorder.
+// SAFETY: A raster surface shares its pixels only with its snapshots, including the ones that
+// `Surface::draw()` records. Skia copies the pixels before the surface changes while a snapshot
+// exists. GPU surfaces are excluded, because they share their GPU context or recorder.
 unsafe impl ConditionallySend for Surface {
     fn can_send(&self) -> bool {
         self.is_unique() && self.is_raster()
@@ -520,6 +520,16 @@ impl Surface {
     ) {
         let offset = offset.into();
         let sampling = sampling.into();
+
+        // Skia's own draw of a raster surface can hand `canvas` an image that shares the surface's
+        // pixels without copying them before the surface changes. A snapshot gets that copy.
+        if self.is_raster() {
+            if let Some(snapshot) = self.make_temporary_image() {
+                canvas.draw_image_with_sampling_options(snapshot, offset, sampling, paint);
+            }
+            return;
+        }
+
         unsafe {
             self.native_mut().draw(
                 canvas.native_ptr(),
@@ -991,6 +1001,27 @@ mod tests {
 
         assert_eq!(*results.lock().unwrap(), [false]);
         assert_eq!(Arc::strong_count(&results), 1);
+    }
+
+    #[test]
+    fn a_recorded_surface_draw_keeps_its_pixels_when_the_surface_changes() {
+        use crate::{Color, PictureRecorder, Rect};
+
+        let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
+        surface.canvas().clear(Color::RED);
+        // Skia marks the surface's pixels as immutable while it keeps a snapshot.
+        drop(surface.image_snapshot());
+
+        let mut recorder = PictureRecorder::new();
+        let recording_canvas = recorder.begin_recording(Rect::from_iwh(1, 1), false);
+        surface.draw(recording_canvas, (0, 0), SamplingOptions::default(), None);
+        let picture = recorder.finish_recording_as_picture(None).unwrap();
+        surface.canvas().clear(Color::BLUE);
+
+        let mut playback = surfaces::raster_n32_premul((1, 1)).unwrap();
+        playback.canvas().draw_picture(&picture, None, None);
+        let played_color = playback.peek_pixels().unwrap().get_color((0, 0));
+        assert_eq!(played_color, Color::RED);
     }
 
     #[test]
