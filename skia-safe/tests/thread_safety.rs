@@ -13,9 +13,10 @@ use skia_safe::image::RequiredProperties;
 use skia_safe::{
     Bitmap, BlendMode, BlurStyle, Canvas, Color, Color4f, ColorSpace, ConditionallySend,
     ContourMeasureIter, Data, EncodedImageFormat, FilterMode, Font, FontMgr, Image, ImageInfo,
-    MaskFilter, MipmapMode, Paint, Path, PathBuilder, PathEffect, Picture, PictureRecorder, Point,
-    Rect, RuntimeEffect, SamplingOptions, Shader, Surface, TextBlob, TileMode, Typeface, Vertices,
-    blenders, color_filters, gradient, image_filters, images, surfaces, vertices::VertexMode,
+    MaskFilter, MipmapMode, Paint, Path, PathBuilder, PathEffect, Picture, PictureRecorder, Pixmap,
+    Point, Rect, RuntimeEffect, SamplingOptions, Shader, Surface, TextBlob, TileMode, Typeface,
+    Vertices, blenders, color_filters, gradient, image_filters, images, surfaces,
+    vertices::VertexMode,
 };
 
 const SIZE: (i32, i32) = (64, 64);
@@ -31,14 +32,18 @@ fn a_raster_surface_is_drawn_while_the_sending_thread_reads_its_snapshot() {
         surface.canvas().clear(Color::RED);
         let snapshot = surface.image_snapshot();
         let sendable = surface.wrap_send().unwrap();
+        let snapshot_pixels = snapshot.peek_pixels().unwrap();
+        let start = Barrier::new(2);
 
         let drawn = thread::scope(|scope| {
-            let receiver = scope.spawn(move || {
+            let receiver = scope.spawn(|| {
                 let mut surface = sendable.into_inner();
-                surface.canvas().clear(Color::BLUE);
+                start.wait();
+                draw_blue_circle(surface.canvas());
                 color_at_origin(&surface.image_snapshot())
             });
-            assert_eq!(color_at_origin(&snapshot), Color::RED);
+            start.wait();
+            assert!(is_all_red(&snapshot_pixels));
             receiver.join().unwrap()
         });
 
@@ -55,15 +60,18 @@ fn a_raster_surface_is_drawn_while_the_sending_thread_drops_its_snapshot() {
         surface.canvas().clear(Color::RED);
         let snapshot = surface.image_snapshot();
         let sendable = surface.wrap_send().unwrap();
+        let start = Barrier::new(2);
 
         thread::scope(|scope| {
-            scope.spawn(move || {
+            scope.spawn(|| {
                 let mut surface = sendable.into_inner();
+                start.wait();
                 for _ in 0..10 {
-                    surface.canvas().clear(Color::BLUE);
+                    draw_blue_circle(surface.canvas());
                 }
             });
-            assert_eq!(color_at_origin(&snapshot), Color::RED);
+            start.wait();
+            assert!(is_all_red(&snapshot.peek_pixels().unwrap()));
             drop(snapshot);
         });
     }
@@ -272,6 +280,20 @@ fn share<T: Send + Sync>(create: impl Fn() -> T, use_object: impl Fn(&T) + Sync)
             run();
         });
     }
+}
+
+/// Covers the origin with blue.
+///
+/// On macOS, ThreadSanitizer misses Skia's vectorized pixel writes, such as all of
+/// [`Canvas::clear()`]. The curved edge leads to other writes, which it notices.
+fn draw_blue_circle(canvas: &Canvas) {
+    let mut paint = Paint::new(Color4f::from(Color::BLUE), None);
+    paint.set_anti_alias(true);
+    canvas.draw_circle((0, 0), 40.0, &paint);
+}
+
+fn is_all_red(pixels: &Pixmap) -> bool {
+    (0..SIZE.1).all(|y| (0..SIZE.0).all(|x| pixels.get_color((x, y)) == Color::RED))
 }
 
 fn draw_shader(shader: &Shader) {
