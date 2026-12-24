@@ -62,6 +62,14 @@ mod conditionally_send {
     assert_not_impl_any!(svg::G: ConditionallySend);
 }
 
+#[cfg(feature = "skottie")]
+mod skottie {
+    use skia_safe::{ConditionallySend, skottie::Animation};
+    use static_assertions::*;
+
+    assert_not_impl_any!(Animation: Send, Sync, ConditionallySend);
+}
+
 mod codec {
     use skia_safe::{Codec, codec, codecs};
     use static_assertions::*;
