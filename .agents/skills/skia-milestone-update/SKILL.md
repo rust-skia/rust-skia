@@ -574,7 +574,9 @@ replays the old milestone's upstream-only commits as if they were fork patches.
   The second command lists added and removed caches, locks, and atomics. A claim holds only if
   each state that a `const` method changes is synchronized. `ConditionallySend` for `Surface`
   also relies on `SkSurface::baseRecorder()` returning a CPU recorder only for raster surfaces,
-  and on raster surfaces copying their pixels before they draw over an image snapshot.
+  and on raster surfaces copying their pixels before they change while an image snapshot exists.
+  `Surface::draw()` draws a snapshot for that reason, because `SkSurface_Raster::onDraw` shares the
+  pixels without that copy.
 
   Then run `just test-tsan`, which the `qa` workflow also runs. It needs a nightly toolchain with
   the component `rust-src`. ThreadSanitizer sees only the code that a test runs, so add a test to
