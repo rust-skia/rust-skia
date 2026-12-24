@@ -115,7 +115,7 @@ impl sealed::AsRecorderRef for OwnedRecorder<'_> {
     }
 }
 
-fn recorder_type(recorder: &SkRecorder) -> Type {
+pub(crate) fn recorder_type(recorder: &SkRecorder) -> Type {
     let mut ty = Type::CPU;
     unsafe {
         sb::C_SkRecorder_type(recorder, &mut ty);

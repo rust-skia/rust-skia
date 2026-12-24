@@ -1,4 +1,6 @@
-use skia_safe::{BlendMode, Color, ColorFilter, ConditionallySend, Sendable, color_filters};
+use skia_safe::{
+    BlendMode, Color, ColorFilter, ConditionallySend, Sendable, color_filters, surfaces,
+};
 
 /// Test if RCHandle<> types can be wrapped into a Sendable and unwrapped.
 #[test]
@@ -14,6 +16,50 @@ fn sendable() {
 #[test]
 fn sendable_implements_send() {
     assert::send::<Sendable<ColorFilter>>();
+}
+
+#[test]
+fn only_a_unique_raster_surface_can_be_sent() {
+    let surface = surfaces::raster_n32_premul((16, 16)).unwrap();
+    let clone = surface.clone();
+    let surface = surface.wrap_send().unwrap_err();
+    drop(clone);
+    assert!(surface.wrap_send().is_ok());
+}
+
+/// Which reference counted types can be sent while they hold the only reference.
+mod conditionally_send {
+    use skia_safe::*;
+    use static_assertions::*;
+
+    assert_impl_all!(Surface: ConditionallySend);
+
+    // These can share mutable objects with the sending thread while their own reference count is 1.
+    assert_not_impl_any!(Drawable: ConditionallySend);
+    assert_not_impl_any!(FontMgr: ConditionallySend);
+    assert_not_impl_any!(mesh::IndexBuffer: ConditionallySend);
+    assert_not_impl_any!(mesh::VertexBuffer: ConditionallySend);
+    assert_not_impl_any!(utils::OrderedFontMgr: ConditionallySend);
+
+    #[cfg(feature = "ganesh")]
+    assert_not_impl_any!(gpu::DirectContext: ConditionallySend);
+    #[cfg(feature = "ganesh")]
+    assert_not_impl_any!(gpu::RecordingContext: ConditionallySend);
+
+    #[cfg(any(feature = "svg", feature = "skottie"))]
+    assert_not_impl_any!(resources::NativeResourceProvider: ConditionallySend);
+
+    #[cfg(feature = "textlayout")]
+    assert_not_impl_any!(textlayout::FontCollection: ConditionallySend);
+    #[cfg(feature = "textlayout")]
+    assert_not_impl_any!(textlayout::TypefaceFontProvider: ConditionallySend);
+
+    #[cfg(feature = "svg")]
+    assert_not_impl_any!(svg::Dom: ConditionallySend);
+    #[cfg(feature = "svg")]
+    assert_not_impl_any!(svg::Node: ConditionallySend);
+    #[cfg(feature = "svg")]
+    assert_not_impl_any!(svg::G: ConditionallySend);
 }
 
 mod codec {
@@ -240,8 +286,7 @@ mod gpu {
         assert_impl_all!(gpu::ContextOptions: Send, Sync);
         assert_impl_all!(gpu::DriverBugWorkarounds: Send, Sync);
         // The Context* implementations check for single ownership before mutation, so no Send and
-        // Sync can be supported. If RC is 1, it can be sent to other threads with `Sendable` /
-        // `ConditionallySend`.
+        // Sync can be supported.
         assert_not_impl_any!(gpu::DirectContext: Send, Sync);
         assert_impl_all!(gpu::DirectContextId: Send, Sync);
         assert_not_impl_any!(gpu::RecordingContext: Send, Sync);

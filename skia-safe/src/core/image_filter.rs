@@ -19,6 +19,9 @@ impl NativeRefCountedBase for SkImageFilter {
     type Base = SkRefCntBase;
 }
 
+// SAFETY: `ImageFilter` is `Send` and `Sync`.
+unsafe impl NativeSendWhenUnique for SkImageFilter {}
+
 impl NativeFlattenable for SkImageFilter {
     fn native_flattenable(&self) -> &SkFlattenable {
         self.base()

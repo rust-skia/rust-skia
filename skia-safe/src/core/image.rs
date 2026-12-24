@@ -371,6 +371,9 @@ impl NativeRefCountedBase for SkImage {
     type Base = SkRefCntBase;
 }
 
+// SAFETY: `Image` is `Send` and `Sync`.
+unsafe impl NativeSendWhenUnique for SkImage {}
+
 impl fmt::Debug for Image {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut d = f.debug_struct("Image");

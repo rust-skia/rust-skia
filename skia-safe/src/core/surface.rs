@@ -8,6 +8,7 @@ use skia_bindings::{self as sb, SkRefCntBase, SkSurface};
 use crate::gpu;
 use crate::image::read_pixels_callback;
 use crate::prelude::*;
+use crate::recorder::{self, recorder_type};
 use crate::{
     Bitmap, Canvas, ColorSpace, IPoint, IRect, ISize, Image, ImageInfo, Paint, Pixmap, Point,
     SamplingOptions, SurfaceProps, YUVColorSpace,
@@ -166,6 +167,23 @@ require_type_equality!(sb::SkSurface_INHERITED, sb::SkRefCnt);
 
 impl NativeRefCountedBase for SkSurface {
     type Base = SkRefCntBase;
+}
+
+// SAFETY: A raster surface shares its pixels only with image snapshots, and copies them before it
+// draws while a snapshot exists. GPU surfaces are excluded, because they share their GPU context or
+// recorder.
+unsafe impl ConditionallySend for Surface {
+    fn can_send(&self) -> bool {
+        self.is_unique() && self.is_raster()
+    }
+}
+
+impl Surface {
+    fn is_raster(&self) -> bool {
+        // Only raster surfaces have a CPU recorder. Ganesh and null surfaces have no recorder here.
+        let recorder = unsafe { self.native().baseRecorder().as_ref() };
+        recorder.is_some_and(|recorder| recorder_type(recorder) == recorder::Type::CPU)
+    }
 }
 
 impl fmt::Debug for Surface {

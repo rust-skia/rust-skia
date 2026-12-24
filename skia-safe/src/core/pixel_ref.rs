@@ -13,6 +13,9 @@ impl NativeRefCountedBase for SkPixelRef {
     type Base = SkRefCntBase;
 }
 
+// SAFETY: `PixelRef` is `Send` and `Sync`.
+unsafe impl NativeSendWhenUnique for SkPixelRef {}
+
 impl fmt::Debug for PixelRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PixelRef")

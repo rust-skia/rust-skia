@@ -36,6 +36,9 @@ impl NativeRefCountedBase for SkTypeface {
     type Base = SkRefCntBase;
 }
 
+// SAFETY: `Typeface` is `Send` and `Sync`.
+unsafe impl NativeSendWhenUnique for SkTypeface {}
+
 impl fmt::Debug for Typeface {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Typeface")

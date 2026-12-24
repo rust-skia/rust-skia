@@ -17,6 +17,9 @@ impl NativeRefCountedBase for SkDataTable {
     type Base = SkRefCntBase;
 }
 
+// SAFETY: `DataTable` is `Send` and `Sync`.
+unsafe impl NativeSendWhenUnique for SkDataTable {}
+
 impl Index<usize> for DataTable {
     type Output = [u8];
 

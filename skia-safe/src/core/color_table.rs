@@ -15,6 +15,9 @@ impl NativeRefCountedBase for SkColorTable {
     type Base = SkRefCntBase;
 }
 
+// SAFETY: `ColorTable` is `Send` and `Sync`.
+unsafe impl NativeSendWhenUnique for SkColorTable {}
+
 impl fmt::Debug for ColorTable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ColorTable").finish()
