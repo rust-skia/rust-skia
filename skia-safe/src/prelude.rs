@@ -1086,14 +1086,15 @@ where
 /// Handles that can be sent to another thread when they hold the only reference to their object.
 ///
 /// A type does not implement this trait if its objects can share other objects with the sending
-/// thread. For example, the nodes of an SVG document can be referenced from outside.
+/// thread. For example, the nodes of an SVG document can be referenced from outside. `Surface`
+/// implements it, but only raster surfaces can be sent, because GPU surfaces share their context.
 ///
 /// To find out whether a handle holds the only reference, use [`RCHandle::is_unique()`].
 ///
 /// # Safety
 ///
-/// [`Self::can_send()`] must return `true` only if no other thread can reach any object that is not
-/// thread-safe through the handle, and if the object does not depend on the current thread.
+/// [`Self::can_send()`] must return `true` only if every object reachable through the handle is
+/// thread-safe or reachable only through this handle, and none depends on the current thread.
 pub unsafe trait ConditionallySend: Sized {
     /// Returns `true` if the handle can be sent to another thread.
     fn can_send(&self) -> bool;
