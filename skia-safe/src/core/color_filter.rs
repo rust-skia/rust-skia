@@ -15,6 +15,9 @@ impl NativeRefCountedBase for SkColorFilter {
     type Base = SkRefCntBase;
 }
 
+// SAFETY: `ColorFilter` is `Send` and `Sync`.
+unsafe impl NativeSendWhenUnique for SkColorFilter {}
+
 impl NativeBase<SkFlattenable> for SkColorFilter {}
 
 impl NativeFlattenable for SkColorFilter {

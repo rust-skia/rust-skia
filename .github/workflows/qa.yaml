@@ -40,6 +40,24 @@ jobs:
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         just check-workflows
 
+  # Builds Skia from source with ThreadSanitizer, because the prebuilt binaries are not instrumented.
+  thread-sanitizer:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/pragmatrix/rust-skia-linux:latest
+    steps:
+    - uses: actions/checkout@v3
+      with:
+        submodules: true
+    - name: Fix git dubious ownership errors when synchronizing Skia dependencies
+      run: |
+        git config --global --add safe.directory '*'
+    - name: Install Rust
+      run: |
+        rustup toolchain install nightly --profile minimal --component rust-src
+    - name: Run the thread safety tests with ThreadSanitizer
+      run: |
+        just test-tsan
+
   audit:
     runs-on: ubuntu-24.04
     steps:

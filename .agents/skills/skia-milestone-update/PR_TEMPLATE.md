@@ -34,7 +34,8 @@ This PR aligns rust-skia with Skia's `chrome/mXX` branch.
 - [ ] `/skia-safe`: Update & add new wrappers by diffing include files.  
   > Add TODOs for everything that can not be updated right now, and attempt to stay compatible with previous versions of skia-safe without trying too hard before version 1.0. Use `deprecated` attributes if needed.
 - [ ] Look for `todo!()` macros.
-- [ ] Review `Send` & `Sync` implementations for new wrappers.
+- [ ] Review `Send` & `Sync` implementations for new wrappers, and the existing ones whose C++
+  class changed. `just test-tsan` passes. List the reviewed ones under "Thread safety" below.
 - [ ] Review `Debug` implementation for new wrapper types and functions.
 - [ ] Release date of the matching Chrome version in less than 7 days?  
     > Blocks every item below until checked. Check it once `stable_date` from
@@ -98,6 +99,12 @@ This PR aligns rust-skia with Skia's `chrome/mXX` branch.
 > decision for it (raise the minimum, or carry a fork patch), or `no requirement`. Record the
 > Android NDK that Skia's CI pins and the NDK of the published Linux CI image, which builds
 > the prebuilt Android binaries, and the decision when they differ.
+
+## Thread safety
+
+> List each type with a `Send`, `Sync`, or `ConditionallySend` implementation whose C++ class
+> changed its caches, locks, or shared state, with the reason the implementation still holds, or
+> its removal. List the tests added to `skia-safe/tests/thread_safety.rs`.
 
 ## Wrapper updates
 

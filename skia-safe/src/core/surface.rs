@@ -8,6 +8,7 @@ use skia_bindings::{self as sb, SkRefCntBase, SkSurface};
 use crate::gpu;
 use crate::image::read_pixels_callback;
 use crate::prelude::*;
+use crate::recorder::{self, recorder_type};
 use crate::{
     Bitmap, Canvas, ColorSpace, IPoint, IRect, ISize, Image, ImageInfo, Paint, Pixmap, Point,
     SamplingOptions, SurfaceProps, YUVColorSpace,
@@ -166,6 +167,23 @@ require_type_equality!(sb::SkSurface_INHERITED, sb::SkRefCnt);
 
 impl NativeRefCountedBase for SkSurface {
     type Base = SkRefCntBase;
+}
+
+// SAFETY: A raster surface shares its pixels only with its snapshots, including the ones that
+// `Surface::draw()` records. Skia copies the pixels before the surface changes while a snapshot
+// exists. GPU surfaces are excluded, because they share their GPU context or recorder.
+unsafe impl ConditionallySend for Surface {
+    fn can_send(&self) -> bool {
+        self.is_unique() && self.is_raster()
+    }
+}
+
+impl Surface {
+    fn is_raster(&self) -> bool {
+        // Only raster surfaces have a CPU recorder. Ganesh and null surfaces have no recorder here.
+        let recorder = unsafe { self.native().baseRecorder().as_ref() };
+        recorder.is_some_and(|recorder| recorder_type(recorder) == recorder::Type::CPU)
+    }
 }
 
 impl fmt::Debug for Surface {
@@ -502,6 +520,16 @@ impl Surface {
     ) {
         let offset = offset.into();
         let sampling = sampling.into();
+
+        // Skia's own draw of a raster surface can hand `canvas` an image that shares the surface's
+        // pixels without copying them before the surface changes. A snapshot gets that copy.
+        if self.is_raster() {
+            if let Some(snapshot) = self.make_temporary_image() {
+                canvas.draw_image_with_sampling_options(snapshot, offset, sampling, paint);
+            }
+            return;
+        }
+
         unsafe {
             self.native_mut().draw(
                 canvas.native_ptr(),
@@ -684,7 +712,8 @@ impl Surface {
     ///
     /// `callback` is called exactly once: before this function returns, from
     /// [`crate::gpu::DirectContext::check_async_work_completion()`], or when the context is
-    /// dropped. A panic in `callback` aborts the process.
+    /// dropped. A panic in `callback` aborts the process. `callback` must be [`Send`] because a
+    /// GPU-backed [`Image`] can drop the context on another thread.
     ///
     /// - `info` info of the requested pixels
     /// - `src_rect` subrectangle of surface to read
@@ -698,7 +727,7 @@ impl Surface {
         src_rect: impl AsRef<IRect>,
         rescale_gamma: RescaleGamma,
         rescale_mode: RescaleMode,
-        callback: impl FnOnce(Option<AsyncReadResult>) + 'static,
+        callback: impl FnOnce(Option<AsyncReadResult>) + Send + 'static,
     ) {
         let (callback, context) = read_pixels_callback(callback);
         unsafe {
@@ -733,8 +762,9 @@ impl Surface {
     ///
     /// `callback` is called exactly once: before this function returns, from
     /// [`crate::gpu::DirectContext::check_async_work_completion()`], or when the context is
-    /// dropped. A panic in `callback` aborts the process. Raster and Graphite surfaces do not
-    /// support this read and call back with `None`.
+    /// dropped. A panic in `callback` aborts the process. `callback` must be [`Send`] because a
+    /// GPU-backed [`Image`] can drop the context on another thread. Raster and Graphite surfaces do
+    /// not support this read and call back with `None`.
     ///
     /// - `yuv_color_space` The transformation from RGB to YUV. Applied to the resized image
     ///   after it is converted to `dst_color_space`.
@@ -754,7 +784,7 @@ impl Surface {
         dst_size: impl Into<ISize>,
         rescale_gamma: RescaleGamma,
         rescale_mode: RescaleMode,
-        callback: impl FnOnce(Option<AsyncReadResult>) + 'static,
+        callback: impl FnOnce(Option<AsyncReadResult>) + Send + 'static,
     ) {
         let (callback, context) = read_pixels_callback(callback);
         unsafe {
@@ -784,7 +814,7 @@ impl Surface {
         dst_size: impl Into<ISize>,
         rescale_gamma: RescaleGamma,
         rescale_mode: RescaleMode,
-        callback: impl FnOnce(Option<AsyncReadResult>) + 'static,
+        callback: impl FnOnce(Option<AsyncReadResult>) + Send + 'static,
     ) {
         let (callback, context) = read_pixels_callback(callback);
         unsafe {
@@ -922,12 +952,12 @@ mod tests {
     #[test]
     fn async_rescale_and_read_pixels_hands_the_result_to_the_callback() {
         use crate::{AlphaType, Color, ColorType};
-        use std::{cell::RefCell, rc::Rc};
+        use std::sync::{Arc, Mutex};
 
         let mut surface = surfaces::raster_n32_premul((4, 4)).unwrap();
         surface.canvas().clear(Color::RED);
         let info = ImageInfo::new((2, 2), ColorType::RGBA8888, AlphaType::Premul, None);
-        let read = Rc::new(RefCell::new(None));
+        let read = Arc::new(Mutex::new(None));
 
         surface.async_rescale_and_read_pixels(
             &info,
@@ -937,7 +967,7 @@ mod tests {
             {
                 let read = read.clone();
                 move |result| {
-                    *read.borrow_mut() = result.map(|result| {
+                    *read.lock().unwrap() = result.map(|result| {
                         let pixel = unsafe { *(result.data(0) as *const [u8; 4]) };
                         (result.count(), pixel)
                     })
@@ -945,16 +975,16 @@ mod tests {
             },
         );
 
-        assert_eq!(*read.borrow(), Some((1, [255, 0, 0, 255])));
-        assert_eq!(Rc::strong_count(&read), 1);
+        assert_eq!(*read.lock().unwrap(), Some((1, [255, 0, 0, 255])));
+        assert_eq!(Arc::strong_count(&read), 1);
     }
 
     #[test]
     fn async_rescale_and_read_pixels_yuv420_fails_on_raster_surface() {
-        use std::{cell::RefCell, rc::Rc};
+        use std::sync::{Arc, Mutex};
 
         let mut surface = surfaces::raster_n32_premul((16, 16)).unwrap();
-        let results = Rc::new(RefCell::new(Vec::new()));
+        let results = Arc::new(Mutex::new(Vec::new()));
 
         surface.async_rescale_and_read_pixels_yuv420(
             YUVColorSpace::Rec709_Limited,
@@ -965,12 +995,33 @@ mod tests {
             RescaleMode::RepeatedCubic,
             {
                 let results = results.clone();
-                move |result| results.borrow_mut().push(result.is_some())
+                move |result| results.lock().unwrap().push(result.is_some())
             },
         );
 
-        assert_eq!(*results.borrow(), [false]);
-        assert_eq!(Rc::strong_count(&results), 1);
+        assert_eq!(*results.lock().unwrap(), [false]);
+        assert_eq!(Arc::strong_count(&results), 1);
+    }
+
+    #[test]
+    fn a_recorded_surface_draw_keeps_its_pixels_when_the_surface_changes() {
+        use crate::{Color, PictureRecorder, Rect};
+
+        let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
+        surface.canvas().clear(Color::RED);
+        // Skia marks the surface's pixels as immutable while it keeps a snapshot.
+        drop(surface.image_snapshot());
+
+        let mut recorder = PictureRecorder::new();
+        let recording_canvas = recorder.begin_recording(Rect::from_iwh(1, 1), false);
+        surface.draw(recording_canvas, (0, 0), SamplingOptions::default(), None);
+        let picture = recorder.finish_recording_as_picture(None).unwrap();
+        surface.canvas().clear(Color::BLUE);
+
+        let mut playback = surfaces::raster_n32_premul((1, 1)).unwrap();
+        playback.canvas().draw_picture(&picture, None, None);
+        let played_color = playback.peek_pixels().unwrap().get_color((0, 0));
+        assert_eq!(played_color, Color::RED);
     }
 
     #[test]

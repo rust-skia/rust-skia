@@ -12,6 +12,9 @@ impl NativeRefCountedBase for SkBlender {
     type Base = SkRefCntBase;
 }
 
+// SAFETY: `Blender` is `Send` and `Sync`.
+unsafe impl NativeSendWhenUnique for SkBlender {}
+
 impl NativeBase<SkFlattenable> for SkBlender {}
 
 impl Blender {

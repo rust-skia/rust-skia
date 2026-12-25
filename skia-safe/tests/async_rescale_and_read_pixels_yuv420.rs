@@ -8,8 +8,8 @@
 
 mod common;
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::vulkan::Vulkan;
 use skia_safe::gpu::{self, DirectContext};
@@ -21,7 +21,7 @@ const SIZE: ISize = ISize::new(64, 32);
 #[test]
 fn calls_back_when_the_context_is_dropped_before_submitting() {
     with_gpu_surface(|context, mut surface| {
-        let calls = Rc::new(RefCell::new(0));
+        let calls = Arc::new(AtomicUsize::new(0));
         surface.async_rescale_and_read_pixels_yuv420(
             YUVColorSpace::JPEG,
             None,
@@ -31,15 +31,17 @@ fn calls_back_when_the_context_is_dropped_before_submitting() {
             RescaleMode::Nearest,
             {
                 let calls = calls.clone();
-                move |_| *calls.borrow_mut() += 1
+                move |_| {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                }
             },
         );
 
         drop(surface);
         drop(context);
 
-        assert_eq!(*calls.borrow(), 1);
-        assert_eq!(Rc::strong_count(&calls), 1);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert_eq!(Arc::strong_count(&calls), 1);
     });
 }
 

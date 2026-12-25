@@ -582,6 +582,14 @@ impl<N: NativeRefCounted> AsRef<RCHandle<N>> for RCHandle<N> {
 }
 
 impl<N: NativeRefCounted> RCHandle<N> {
+    /// Returns `true` if this handle holds the only reference to its object.
+    ///
+    /// Objects that this object refers to may still be referenced from elsewhere.
+    pub fn is_unique(&self) -> bool {
+        // SAFETY: The handle holds a reference, so the object is live.
+        unsafe { N::unique(self.0.as_ptr()) }
+    }
+
     /// Creates an reference counted handle from a native pointer.
     ///
     /// Takes ownership of the object the pointer points to, does not increase the reference count.
@@ -1038,10 +1046,24 @@ pub trait NativeBase<Base> {
     }
 }
 
+/// A handle that can be sent to another thread and unwrapped there with [`Self::into_inner()`].
+///
+/// Create it with [`ConditionallySend::wrap_send()`].
 pub struct Sendable<H: ConditionallySend>(H);
+
+// SAFETY: Only `Sendable::wrap` constructs a `Sendable`, and only for a handle that can be sent.
 unsafe impl<H: ConditionallySend> Send for Sendable<H> {}
 
 impl<H: ConditionallySend> Sendable<H> {
+    /// Wraps `handle`, or returns it as the error if it can not be sent to another thread now.
+    fn wrap(handle: H) -> Result<Self, H> {
+        if handle.can_send() {
+            Ok(Self(handle))
+        } else {
+            Err(handle)
+        }
+    }
+
     #[deprecated(note = "Use Sendable::into_inner() instead")]
     pub fn unwrap(self) -> H {
         self.0
@@ -1061,30 +1083,44 @@ where
     }
 }
 
-pub trait ConditionallySend: Sized {
+/// Handles that can be sent to another thread when they hold the only reference to their object.
+///
+/// A type does not implement this trait if its objects can share other objects with the sending
+/// thread. For example, the nodes of an SVG document can be referenced from outside. `Surface`
+/// implements it, but only raster surfaces can be sent, because GPU surfaces share their context.
+///
+/// To find out whether a handle holds the only reference, use [`RCHandle::is_unique()`].
+///
+/// # Safety
+///
+/// [`Self::can_send()`] must return `true` only if every object reachable through the handle is
+/// thread-safe or reachable only through this handle, and none depends on the current thread.
+pub unsafe trait ConditionallySend: Sized {
     /// Returns `true` if the handle can be sent to another thread.
     fn can_send(&self) -> bool;
     /// Wrap the handle in a type that can be sent to another thread and unwrapped there.
     ///
-    /// Guaranteed to succeed of can_send() returns `true`.
-    fn wrap_send(self) -> Result<Sendable<Self>, Self>;
-}
-
-/// `RCHandle<H>` is conditionally Send and can be sent to
-/// another thread when its reference count is 1.
-impl<H: NativeRefCountedBase> ConditionallySend for RCHandle<H> {
-    fn can_send(&self) -> bool {
-        unsafe { H::unique(self.0.as_ptr()) }
-    }
-
+    /// Guaranteed to succeed if [`Self::can_send()`] returns `true`.
     fn wrap_send(self) -> Result<Sendable<Self>, Self> {
-        if self.can_send() {
-            Ok(Sendable(self))
-        } else {
-            Err(self)
-        }
+        Sendable::wrap(self)
     }
 }
+
+// SAFETY: `NativeSendWhenUnique` guarantees that the only handle to an object can be sent.
+unsafe impl<N: NativeSendWhenUnique> ConditionallySend for RCHandle<N> {
+    fn can_send(&self) -> bool {
+        self.is_unique()
+    }
+}
+
+/// Marks a native type whose [`RCHandle`] can be sent to another thread when it holds the only
+/// reference.
+///
+/// # Safety
+///
+/// Every object reachable from an instance must be thread-safe or reachable only through that
+/// instance. An instance must not depend on the thread that created it.
+pub unsafe trait NativeSendWhenUnique: NativeRefCountedBase {}
 
 /// Functions that are (supposedly) _safer_ variants of the ones Rust provides.
 pub(crate) mod safer {

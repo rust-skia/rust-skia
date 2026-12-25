@@ -211,6 +211,19 @@ test-macos:
     cargo test -p skia-safe --features "all-macos,ureq" --tests
     cargo build -p skia-safe --features "all-macos,ureq" --examples
 
+# ThreadSanitizer reports only races between instrumented code, so this builds Skia, the C++ part of
+# the bindings, and Rust's standard library from source. The toolchain needs the component `rust-src`.
+# Skia's own argument `sanitize` does not fit, because on Linux it selects libc++, and the bindings link
+# libstdc++. The largest history makes ThreadSanitizer remember more memory accesses per thread.
+# Run the thread safety tests with ThreadSanitizer.
+test-tsan toolchain="nightly":
+    SKIA_GN_ARGS='extra_cflags_c=["-fsanitize=thread"] extra_cflags_cc=["-fsanitize=thread"]' \
+    CXXFLAGS="-fsanitize=thread" \
+    RUSTFLAGS="-Zsanitizer=thread" \
+    TSAN_OPTIONS="halt_on_error=1 history_size=7" \
+    cargo +{{ toolchain }} test -Z build-std --target "$(rustc -vV | sed -n 's/^host: //p')" \
+        --target-dir target/tsan -p skia-safe --no-default-features --test thread_safety
+
 # The build finds the WASI SDK at `WASI_SDK_PATH`, or else at `/opt/wasi-sdk`.
 # Build `wasm-wgpu-example` with the feature `full`, in release or debug, into its `web/pkg`.
 wasm-example profile="release":
