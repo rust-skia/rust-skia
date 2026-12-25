@@ -423,7 +423,7 @@ mod textlayout {
     assert_impl_all!(paragraph::VisitorFlags: Send, Sync);
     assert_impl_all!(paragraph::GlyphClusterInfo: Send, Sync);
 
-    assert_impl_all!(ParagraphBuilder: Send, Sync);
+    assert_not_impl_any!(ParagraphBuilder: Send, Sync);
     assert_impl_all!(StrutStyle: Send, Sync);
     assert_impl_all!(TextShadow: Send, Sync);
     assert_impl_all!(Decoration: Send, Sync);
@@ -446,7 +446,7 @@ mod shaper {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     assert_impl_all!(skia_safe::shapers::ct::LineBreakMode: Send, Sync);
 
-    assert_impl_all!(Shaper: Send, Sync);
+    assert_not_impl_any!(Shaper: Send, Sync);
     assert_not_impl_any!(FontRunIterator: Send, Sync);
     assert_not_impl_any!(BiDiRunIterator: Send, Sync);
     assert_not_impl_any!(ScriptRunIterator: Send, Sync);

@@ -170,7 +170,7 @@ And the `Sendable` type implements:
 
 which unwraps the original handle.
 
-All other types that are not `Send`, such as GPU surfaces, `DirectContext`, `FontMgr`, and `svg::Dom`, can share objects with the sending thread even when their own reference count is 1. Create them on the thread that uses them. To move a GPU context together with its surfaces anyway, put all handles that share the context into one type and implement `Send` for it:
+All other types that are not `Send`, such as GPU surfaces, `DirectContext`, `FontMgr`, `Shaper`, `textlayout::ParagraphBuilder`, and `svg::Dom`, can share objects with the sending thread even when their own reference count is 1. Create them on the thread that uses them. To move a GPU context together with its surfaces anyway, put all handles that share the context into one type and implement `Send` for it:
 
 ```rust
 struct Gpu {
