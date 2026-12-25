@@ -12,11 +12,11 @@ use skia_safe::gradient::{Colors, Gradient, Interpolation};
 use skia_safe::image::RequiredProperties;
 use skia_safe::{
     Bitmap, BlendMode, BlurStyle, Canvas, Color, Color4f, ColorSpace, ConditionallySend,
-    ContourMeasureIter, Data, EncodedImageFormat, FilterMode, Font, FontMgr, Image, ImageInfo,
-    MaskFilter, MipmapMode, Paint, Path, PathBuilder, PathEffect, Picture, PictureRecorder, Pixmap,
-    Point, Rect, RuntimeEffect, SamplingOptions, Shader, Surface, TextBlob, TileMode, Typeface,
-    Vertices, blenders, color_filters, gradient, image_filters, images, surfaces,
-    vertices::VertexMode,
+    ContourMeasureIter, Data, Drawable, EncodedImageFormat, FilterMode, Font, FontMgr, Image,
+    ImageInfo, MaskFilter, MipmapMode, Paint, Path, PathBuilder, PathEffect, Picture,
+    PictureRecorder, Pixmap, Point, Rect, RuntimeEffect, SamplingOptions, Shader, Surface,
+    TextBlob, TileMode, Typeface, Vertices, blenders, color_filters, gradient, image_filters,
+    images, surfaces, utils::CustomTypefaceBuilder, vertices::VertexMode,
 };
 
 const SIZE: (i32, i32) = (64, 64);
@@ -153,6 +153,34 @@ fn a_text_blob_is_drawn_by_two_threads() {
             canvas.draw_text_blob(text, (4, 40), &Paint::default());
         });
     });
+}
+
+/// A typeface shares the drawables of its glyphs with the thread that created them.
+#[test]
+fn a_typeface_with_drawable_glyphs_is_drawn_while_its_drawable_changes() {
+    for _ in 0..ROUNDS {
+        let mut drawable = red_square_drawable();
+        let mut builder = CustomTypefaceBuilder::new();
+        builder.set_glyph(1, 1.0, (drawable.clone(), Rect::from_wh(1.0, 1.0)));
+        let typeface = builder.detach().unwrap();
+        let start = Barrier::new(2);
+
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let font = Font::new(typeface.clone(), 16.0);
+                let glyph = TextBlob::from_pos_text(&[1u16][..], &[Point::default()], &font);
+                start.wait();
+                let drawn = draw(|canvas| {
+                    canvas.draw_text_blob(glyph.unwrap(), (0, 0), &Paint::default());
+                });
+                assert_eq!(color_at_origin(&drawn), Color::RED);
+            });
+            start.wait();
+            drawable.notify_drawing_changed();
+            drawable.generation_id();
+            drawable.make_picture_snapshot();
+        });
+    }
 }
 
 /// A color space computes the conversion from other color spaces on demand.
@@ -330,6 +358,13 @@ fn picture_with_effects() -> Picture {
         .set_image_filter(image_filters::blur((2.0, 2.0), None, None, None));
     canvas.draw_circle((32, 32), 16.0, &paint);
     recorder.finish_recording_as_picture(None).unwrap()
+}
+
+fn red_square_drawable() -> Drawable {
+    let mut recorder = PictureRecorder::new();
+    let canvas = recorder.begin_recording(Rect::from_wh(1.0, 1.0), false);
+    canvas.clear(Color::RED);
+    recorder.finish_recording_as_drawable().unwrap()
 }
 
 fn gradient_shader() -> Shader {
