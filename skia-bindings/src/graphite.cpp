@@ -13,6 +13,7 @@
 #include "include/core/SkSurface.h"
 #include "include/gpu/GpuTypes.h"
 #include "include/gpu/MutableTextureState.h"
+#include "include/gpu/graphite/BackendSemaphore.h"
 #include "include/gpu/graphite/BackendTexture.h"
 #include "include/gpu/graphite/Context.h"
 #include "include/gpu/graphite/ContextOptions.h"
@@ -31,6 +32,7 @@
 #ifdef SK_VULKAN
 #include "include/gpu/vk/VulkanBackendContext.h"
 #include "include/gpu/graphite/vk/VulkanGraphiteContext.h"
+#include "include/gpu/graphite/vk/VulkanGraphiteTypes.h"
 #endif
 
 // Forward declaration to avoid including Recording.h which exposes std::unordered_set
@@ -39,6 +41,22 @@ namespace skgpu::graphite {
 }
 
 extern "C" void C_GraphiteUnreferencedTypes(skgpu::Budgeted *, skgpu::Mipmapped *, skgpu::Budgeted *) {}
+
+//
+// gpu/graphite/BackendSemaphore.h
+//
+
+extern "C" void C_BackendSemaphore_destruct(skgpu::graphite::BackendSemaphore* self) {
+    self->~BackendSemaphore();
+}
+
+extern "C" bool C_BackendSemaphore_isValid(const skgpu::graphite::BackendSemaphore* self) {
+    return self->isValid();
+}
+
+extern "C" skgpu::BackendApi C_BackendSemaphore_backend(const skgpu::graphite::BackendSemaphore* self) {
+    return self->backend();
+}
 
 //
 // gpu/graphite/BackendTexture.h
@@ -535,5 +553,40 @@ extern "C" SkContext* C_SkContexts_MakeGraphiteVulkan(
         *static_cast<const skgpu::VulkanBackendContext*>(backendContext),
         *contextOptions,
         graphiteOptions ? *graphiteOptions : skgpu::graphite::ContextOptions()).release();
+}
+
+extern "C" void C_BackendTextures_MakeVulkan(
+    skgpu::graphite::BackendTexture* uninitialized,
+    const SkISize* dimensions,
+    skgpu::graphite::SampleCount sampleCount,
+    skgpu::Mipmapped mipmapped,
+    VkImageCreateFlags flags,
+    VkFormat format,
+    VkImageTiling imageTiling,
+    VkImageUsageFlags imageUsageFlags,
+    VkSharingMode sharingMode,
+    VkImageAspectFlags aspectMask,
+    const skgpu::VulkanYcbcrConversionInfo* ycbcrConversionInfo,
+    VkImageLayout layout,
+    uint32_t queueFamilyIndex,
+    VkImage image,
+    const skgpu::VulkanAlloc* alloc) {
+    const skgpu::graphite::VulkanTextureInfo info(
+        static_cast<VkSampleCountFlagBits>(sampleCount), mipmapped, flags, format,
+        imageTiling, imageUsageFlags, sharingMode, aspectMask, *ycbcrConversionInfo);
+    new(uninitialized) skgpu::graphite::BackendTexture(
+        skgpu::graphite::BackendTextures::MakeVulkan(
+            *dimensions, info, layout, queueFamilyIndex, image, *alloc));
+}
+
+extern "C" void C_BackendSemaphores_MakeVulkan(
+    skgpu::graphite::BackendSemaphore* uninitialized, VkSemaphore semaphore) {
+    new(uninitialized) skgpu::graphite::BackendSemaphore(
+        skgpu::graphite::BackendSemaphores::MakeVulkan(semaphore));
+}
+
+extern "C" VkSemaphore C_BackendSemaphores_GetVkSemaphore(
+    const skgpu::graphite::BackendSemaphore* semaphore) {
+    return skgpu::graphite::BackendSemaphores::GetVkSemaphore(*semaphore);
 }
 #endif

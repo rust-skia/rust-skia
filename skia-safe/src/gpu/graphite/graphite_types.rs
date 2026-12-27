@@ -1,5 +1,6 @@
 use skia_bindings as sb;
 
+use super::BackendSemaphore;
 use crate::{IRect, IVector, Surface, gpu::MutableTextureState, prelude::*};
 
 /// Status of recording insertion (`skgpu::graphite::InsertStatus::V`).
@@ -16,8 +17,15 @@ variant_name!(InsertStatus::Success);
 /// Borrows the [`Recording`](super::Recording) it references (it stores
 /// a raw `fRecording` pointer), so the borrow checker keeps the `Recording` alive
 /// for as long as this info — and any `insert_recording` call using it — is in use.
-/// The target surface and texture state set through the builder methods are
-/// borrowed for the same lifetime.
+/// The target surface, texture state and semaphore slices set through the builder methods
+/// are borrowed for the same lifetime.
+///
+/// Depending on the backend, the GPU waits and signals immediately before and after the
+/// recording's commands or before and after the entire command buffer. The semaphores reach
+/// the GPU on the next [`Context::submit()`](super::Context::submit). The wrappers can be
+/// dropped after [`Context::insert_recording()`](super::Context::insert_recording) returns,
+/// but the caller owns the underlying semaphores and must keep them alive until submission
+/// completes.
 #[derive(Debug)]
 pub struct InsertRecordingInfo<'a> {
     inner: std::ptr::NonNull<sb::skgpu_graphite_InsertRecordingInfo>,
@@ -25,6 +33,7 @@ pub struct InsertRecordingInfo<'a> {
         &'a mut super::Recording,
         &'a mut Surface,
         &'a MutableTextureState,
+        &'a [BackendSemaphore],
     )>,
 }
 
@@ -113,6 +122,25 @@ impl<'a> InsertRecordingInfo<'a> {
         this
     }
 
+    /// The GPU waits on these semaphores before issuing the recording's commands.
+    /// Only transfer and fragment shader work is guaranteed to wait.
+    pub fn wait_semaphores(mut self, semaphores: &'a [BackendSemaphore]) -> Self {
+        // Both arrays are read as const BackendSemaphore* by the command buffer, although
+        // InsertRecordingInfo declares mutable pointers. Handle is transparent over the native type.
+        let info = unsafe { self.inner.as_mut() };
+        info.fNumWaitSemaphores = semaphores.len();
+        info.fWaitSemaphores = semaphores.as_ptr().cast_mut().cast();
+        self
+    }
+
+    /// The GPU signals these semaphores after issuing the recording's commands.
+    pub fn signal_semaphores(mut self, semaphores: &'a [BackendSemaphore]) -> Self {
+        let info = unsafe { self.inner.as_mut() };
+        info.fNumSignalSemaphores = semaphores.len();
+        info.fSignalSemaphores = semaphores.as_ptr().cast_mut().cast();
+        self
+    }
+
     pub(crate) fn native(&self) -> &sb::skgpu_graphite_InsertRecordingInfo {
         unsafe { self.inner.as_ref() }
     }
@@ -159,6 +187,10 @@ impl SubmitInfo {
 /// Synchronization mode for GPU operations
 pub use sb::skgpu_graphite_SyncToCpu as SyncToCpu;
 variant_name!(SyncToCpu::Yes);
+
+/// Number of samples per pixel in a Graphite texture.
+pub use sb::skgpu_graphite_SampleCount as SampleCount;
+variant_name!(SampleCount::k1);
 
 #[cfg(test)]
 mod tests {

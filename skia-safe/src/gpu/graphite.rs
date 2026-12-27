@@ -31,6 +31,7 @@
 //! # }
 //! ```
 
+mod backend_semaphore;
 mod backend_texture;
 mod context;
 mod context_options;
@@ -52,6 +53,7 @@ mod implementation {
     pub use super::graphite_types::*;
 
     // Texture and backend types
+    pub use super::backend_semaphore::BackendSemaphore;
     pub use super::backend_texture::BackendTexture;
     pub use super::texture_info::TextureInfo;
 }
