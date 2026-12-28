@@ -160,9 +160,9 @@ Every mutable reference counted type implements the following two functions:
 
 returns `true` if the handle can be sent to another thread right now.
 
-`wrap_send(self) -> Result<Sendable<Self>, Self>` 
+`unsafe wrap_send(self) -> Result<Sendable<Self>, Self>` 
 
-wraps the handle into a `Sendable` type that implements `Send`.
+wraps the handle into a `Sendable` type that implements `Send`. The function is unsafe because it only checks the reference count of the object itself. The caller must guarantee that the objects it refers to, such as font managers or GPU contexts, are not used from two threads at the same time.
 
 And the `Sendable` type implements:
 

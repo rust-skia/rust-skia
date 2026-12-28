@@ -6,7 +6,7 @@ fn sendable() {
     let color = Color::CYAN;
     let mode = BlendMode::ColorBurn;
     let cf = color_filters::blend(color, mode).unwrap();
-    let sendable = cf.wrap_send().ok().unwrap();
+    let sendable = unsafe { cf.wrap_send() }.ok().unwrap();
     let _unwrapped = sendable.into_inner();
 }
 

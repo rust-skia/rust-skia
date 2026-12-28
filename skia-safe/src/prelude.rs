@@ -1011,13 +1011,35 @@ where
     }
 }
 
+/// Sends a handle that is neither `Send` nor `Sync` to another thread.
+///
+/// Reference counted objects can be changed through each of their handles, so only a handle that is
+/// not shared can move to another thread.
 pub trait ConditionallySend: Sized {
-    /// Returns `true` if the handle can be sent to another thread.
-    fn can_send(&self) -> bool;
-    /// Wrap the handle in a type that can be sent to another thread and unwrapped there.
+    /// Returns `true` if this handle is the only one that refers to its object.
     ///
-    /// Guaranteed to succeed of can_send() returns `true`.
-    fn wrap_send(self) -> Result<Sendable<Self>, Self>;
+    /// This does not cover the objects that the object refers to. [`Self::wrap_send`] states what
+    /// else sending the handle requires.
+    fn can_send(&self) -> bool;
+    /// Wraps the handle in a type that can be sent to another thread and unwrapped there.
+    ///
+    /// # Errors
+    ///
+    /// Returns the handle if [`Self::can_send`] returns `false`.
+    ///
+    /// # Safety
+    ///
+    /// [`Self::can_send`] only checks the reference count of the object itself. For as long as the
+    /// [`Sendable`], the handle in it, or a clone of that handle is used or dropped on another
+    /// thread, the caller must guarantee:
+    ///
+    /// - Everything the object refers to, such as font managers, typefaces, surfaces, GPU contexts,
+    ///   and caches, is not used by this or a third thread at the same time, unless its type is
+    ///   thread-safe. This includes handles obtained from the object earlier and globals of Skia.
+    /// - No C++ object keeps a pointer to the object that its reference count leaves out.
+    /// - The object is not bound to this thread. An object that uses a GPU context needs the 3D API's
+    ///   context to be current on the thread that uses or drops it, for example.
+    unsafe fn wrap_send(self) -> Result<Sendable<Self>, Self>;
 }
 
 /// `RCHandle<H>` is conditionally Send and can be sent to
@@ -1027,7 +1049,7 @@ impl<H: NativeRefCountedBase> ConditionallySend for RCHandle<H> {
         unsafe { H::unique(self.0.as_ptr()) }
     }
 
-    fn wrap_send(self) -> Result<Sendable<Self>, Self> {
+    unsafe fn wrap_send(self) -> Result<Sendable<Self>, Self> {
         if self.can_send() {
             Ok(Sendable(self))
         } else {
