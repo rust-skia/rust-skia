@@ -21,6 +21,7 @@
 #include "include/gpu/graphite/Image.h"
 #include "include/gpu/graphite/ImageProvider.h"
 #include "include/gpu/graphite/Recorder.h"
+#include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
 #include "include/gpu/graphite/TextureInfo.h"
 
@@ -34,12 +35,48 @@
 #include "include/gpu/graphite/vk/VulkanGraphiteContext.h"
 #endif
 
-// Forward declaration to avoid including Recording.h which exposes std::unordered_set
-namespace skgpu::graphite {
-    class Recording;
+extern "C" void C_GraphiteUnreferencedTypes(skgpu::Budgeted *, skgpu::Mipmapped *, skgpu::Budgeted *) {}
+
+namespace {
+
+// `fSharedContext`: the GPU device that a Context shares with its Recorders.
+struct ContextDevice {
+    using Type = sk_sp<skgpu::graphite::SharedContext> skgpu::graphite::Context::*;
+    friend Type memberPointer(ContextDevice);
+};
+template struct PrivateMember<ContextDevice, &skgpu::graphite::Context::fSharedContext>;
+
+struct RecorderDevice {
+    using Type = sk_sp<skgpu::graphite::SharedContext> skgpu::graphite::Recorder::*;
+    friend Type memberPointer(RecorderDevice);
+};
+template struct PrivateMember<RecorderDevice, &skgpu::graphite::Recorder::fSharedContext>;
+
+const skgpu::graphite::SharedContext* device_of(const skgpu::graphite::Context* context) {
+    return (context->*memberPointer(ContextDevice())).get();
 }
 
-extern "C" void C_GraphiteUnreferencedTypes(skgpu::Budgeted *, skgpu::Mipmapped *, skgpu::Budgeted *) {}
+const skgpu::graphite::SharedContext* device_of(const skgpu::graphite::Recorder* recorder) {
+    return (recorder->*memberPointer(RecorderDevice())).get();
+}
+
+// Checks that `surface` is a Graphite surface of the context.
+bool is_surface_of(const skgpu::graphite::Context* context, const SkSurface* surface) {
+    const skgpu::graphite::Recorder* recorder = surface->recorder();
+    return recorder && device_of(recorder) == device_of(context);
+}
+
+}  // namespace
+
+// A Recording together with the GPU device it was made for.
+//
+// Skia replays a Recording into any Context without checking that it belongs to it. The resources
+// of one GPU device then reach another one, which is undefined behavior in Vulkan.
+struct RustRecording {
+    // Declared first, so that the device outlives the resources of the Recording.
+    sk_sp<const SkRefCnt> device;
+    std::unique_ptr<skgpu::graphite::Recording> recording;
+};
 
 //
 // gpu/graphite/BackendTexture.h
@@ -105,7 +142,16 @@ extern "C" skgpu::graphite::Recorder* C_Context_makeRecorder(skgpu::graphite::Co
     return self->makeRecorder(*options).release();
 }
 
-extern "C" skgpu::graphite::InsertStatus::V C_Context_insertRecording(skgpu::graphite::Context* self, const skgpu::graphite::InsertRecordingInfo* info) {
+// `info` must point to the Recording in `recording`.
+extern "C" skgpu::graphite::InsertStatus::V C_Context_insertRecording(
+        skgpu::graphite::Context* self,
+        const RustRecording* recording,
+        const skgpu::graphite::InsertRecordingInfo* info) {
+    // The addresses can be compared, because the recording keeps its device alive.
+    if (static_cast<const void*>(recording->device.get()) != device_of(self)
+            || (info->fTargetSurface && !is_surface_of(self, info->fTargetSurface))) {
+        return skgpu::graphite::InsertStatus::kInvalidRecording;
+    }
     return self->insertRecording(*info);
 }
 
@@ -162,6 +208,7 @@ void sync_read_callback(
     (*state)->fCalled = true;
     (*state)->fResult = std::move(result);
 }
+
 }  // namespace
 
 extern "C" bool C_Context_readPixels(
@@ -172,6 +219,10 @@ extern "C" bool C_Context_readPixels(
     size_t dstRowBytes,
     int srcX,
     int srcY) {
+    if (!is_surface_of(self, surface)) {
+        return false;
+    }
+
     auto state = std::make_shared<SyncReadState>();
     SkIRect srcRect = SkIRect::MakeXYWH(srcX, srcY, dstInfo->width(), dstInfo->height());
     self->asyncRescaleAndReadPixels(
@@ -220,8 +271,10 @@ extern "C" bool C_Context_readPixels(
 // libstdc++ std::string in SSO state points into itself, so Rust moving the
 // struct by value would leave that pointer dangling and the destructor would
 // free() an invalid pointer. The heap object never moves.
-extern "C" skgpu::graphite::InsertRecordingInfo* C_InsertRecordingInfo_new() {
-    return new skgpu::graphite::InsertRecordingInfo();
+extern "C" skgpu::graphite::InsertRecordingInfo* C_InsertRecordingInfo_new(RustRecording* recording) {
+    auto* info = new skgpu::graphite::InsertRecordingInfo();
+    info->fRecording = recording->recording.get();
+    return info;
 }
 
 extern "C" void C_InsertRecordingInfo_delete(skgpu::graphite::InsertRecordingInfo* self) {
@@ -306,11 +359,18 @@ extern "C" void C_RecorderOptions_setImageProvider(
     self->fImageProvider = sp(imageProvider);
 }
 
-extern "C" skgpu::graphite::Recording* C_Recorder_snap(skgpu::graphite::Recorder* self) {
-    return self->snap().release();
+extern "C" RustRecording* C_Recorder_snap(skgpu::graphite::Recorder* self) {
+    std::unique_ptr<skgpu::graphite::Recording> recording = self->snap();
+    if (!recording) {
+        return nullptr;
+    }
+    // The recording needs the device when it is deleted, and can outlive the context and the
+    // recorder. So it keeps the device alive itself.
+    //
+    // This casts, because the public headers don't say that SharedContext derives from SkRefCnt.
+    const auto* device = reinterpret_cast<const SkRefCnt*>(device_of(self));
+    return new RustRecording{sk_ref_sp(device), std::move(recording)};
 }
-
-
 
 extern "C" SkCanvas* C_Recorder_makeDeferredCanvas(skgpu::graphite::Recorder* self, const SkImageInfo* imageInfo, const skgpu::graphite::TextureInfo* textureInfo) {
     return self->makeDeferredCanvas(*imageInfo, *textureInfo);
@@ -356,7 +416,7 @@ extern "C" bool C_Recorder_snapAndHasLiveDevices(skgpu::graphite::Recorder* self
 // gpu/graphite/Recording.h
 //
 
-extern "C" void C_Recording_delete(const skgpu::graphite::Recording* self) {
+extern "C" void C_RustRecording_delete(RustRecording* self) {
     delete self;
 }
 

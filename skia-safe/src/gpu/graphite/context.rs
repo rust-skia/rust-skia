@@ -67,9 +67,10 @@ impl Context {
     ///
     /// # Returns
     /// [`InsertStatus::Success`], or the specific failure reason (see the
-    /// [`InsertStatus`] variants).
+    /// [`InsertStatus`] variants). A recording or a target surface of another context is an
+    /// [`InsertStatus::InvalidRecording`].
     pub fn insert_recording(&mut self, info: &InsertRecordingInfo<'_>) -> InsertStatus {
-        unsafe { sb::C_Context_insertRecording(self.native_ptr(), info.native()) }
+        unsafe { sb::C_Context_insertRecording(self.native_ptr(), info.recording(), info.native()) }
     }
 
     /// Submit pending work to the GPU
@@ -182,7 +183,9 @@ impl Context {
     /// pixel to start reading from.
     ///
     /// # Returns
-    /// `true` if the pixels were read back successfully.
+    /// `true` if the pixels were read back successfully. Always `false` for a surface of another
+    /// context, and in a browser, where the GPU finishes its work only after the caller returned
+    /// to the event loop.
     ///
     /// [`Surface::read_pixels`]: crate::Surface::read_pixels
     pub fn read_pixels(

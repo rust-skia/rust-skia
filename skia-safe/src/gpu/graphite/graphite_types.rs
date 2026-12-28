@@ -1,3 +1,5 @@
+use std::{marker::PhantomData, ptr::NonNull};
+
 use skia_bindings as sb;
 
 use crate::{IRect, IVector, Surface, gpu::MutableTextureState, prelude::*};
@@ -20,8 +22,9 @@ variant_name!(InsertStatus::Success);
 /// borrowed for the same lifetime.
 #[derive(Debug)]
 pub struct InsertRecordingInfo<'a> {
-    inner: std::ptr::NonNull<sb::skgpu_graphite_InsertRecordingInfo>,
-    _borrows: std::marker::PhantomData<(
+    inner: NonNull<sb::skgpu_graphite_InsertRecordingInfo>,
+    recording: *const sb::RustRecording,
+    _borrows: PhantomData<(
         &'a mut super::Recording,
         &'a mut Surface,
         &'a MutableTextureState,
@@ -46,12 +49,13 @@ impl<'a> InsertRecordingInfo<'a> {
         // `std::string` in SSO state points into itself, so the struct cannot
         // live in (and be moved with) Rust-owned storage. It is kept at a
         // stable heap address instead (`new`/`delete` on the C++ side).
-        let inner = std::ptr::NonNull::new(unsafe { sb::C_InsertRecordingInfo_new() })
+        let recording = recording.native_ptr();
+        let inner = NonNull::new(unsafe { sb::C_InsertRecordingInfo_new(recording) })
             .expect("C_InsertRecordingInfo_new returned null");
-        unsafe { (*inner.as_ptr()).fRecording = recording.native_ptr() };
         Self {
             inner,
-            _borrows: std::marker::PhantomData,
+            recording,
+            _borrows: PhantomData,
         }
     }
 
@@ -62,8 +66,9 @@ impl<'a> InsertRecordingInfo<'a> {
     /// surface, or [`Context::insert_recording`](super::Context::insert_recording) fails. A
     /// recording without such draws replays nothing into the surface, but can still leave its
     /// texture in a new state through
-    /// [`target_surface_with_state`](Self::target_surface_with_state). The surface must be
-    /// Graphite-backed, or the insert fails.
+    /// [`target_surface_with_state`](Self::target_surface_with_state). The surface must be a
+    /// Graphite surface of the context that the recording is inserted into, or the insert fails
+    /// with [`InsertStatus::InvalidRecording`].
     ///
     /// A mipmapped deferred canvas has stricter rules: the surface must have the same dimensions,
     /// and the insert fails with any [translation](Self::target_translation) or
@@ -121,6 +126,10 @@ impl<'a> InsertRecordingInfo<'a> {
 
     pub(crate) fn native(&self) -> &sb::skgpu_graphite_InsertRecordingInfo {
         unsafe { self.inner.as_ref() }
+    }
+
+    pub(crate) fn recording(&self) -> *const sb::RustRecording {
+        self.recording
     }
 }
 
