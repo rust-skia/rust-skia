@@ -7,6 +7,7 @@ use std::io::{self, Write};
 use std::mem::align_of;
 use std::{env, fs, hint, process};
 
+use skia_safe::canvas::SaveLayerRec;
 use skia_safe::vertices::{self, BuilderFlags, VertexMode};
 use skia_safe::yuva_info::{PlaneConfig, Subsampling};
 use skia_safe::yuva_pixmap_info::DataType;
@@ -14,7 +15,7 @@ use skia_safe::{
     AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, Data, EncodedImageFormat, ImageInfo,
     Matrix, NotWritable, Path, PathBuilder, PathContourIter, PathIter, PathVerb, PictureRecorder,
     Pixmap, Point, ReadPixelsError, Rect, SamplingOptions, Surface, Vertices, YUVAInfo,
-    YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, images, meshes, path, surfaces,
+    YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, image_filters, images, meshes, path, surfaces,
 };
 #[cfg(any(feature = "pdf", feature = "textlayout"))]
 use skia_safe::{Font, FontMgr, FontStyle};
@@ -87,6 +88,13 @@ fn a_deferred_image_gets_the_requested_alpha_type() {
         assert_eq!(image.alpha_type(), alpha_type);
     }
     assert!(images::deferred_from_encoded_data(png, AlphaType::Opaque).is_none());
+}
+
+#[test]
+fn a_layer_with_a_backdrop_can_be_formatted() {
+    let backdrop = image_filters::blur((1.0, 1.0), None, None, None).unwrap();
+    let layer = SaveLayerRec::default().backdrop(&backdrop);
+    assert!(format!("{layer:?}").contains("backdrop: Some"));
 }
 
 /// A bitmap has a size before it has pixels.

@@ -84,12 +84,20 @@ impl fmt::Debug for SaveLayerRec<'_> {
             .field("paint", &self.paint.map(Paint::from_native_ref))
             .field(
                 "backdrop",
-                &ImageFilter::from_unshared_ptr_ref(&(self.backdrop.as_ptr_or_null() as *mut _)),
+                &ImageFilter::from_unshared_ptr_ref(
+                    &self
+                        .backdrop
+                        .map_or(ptr::null_mut(), |filter| ptr::from_ref(filter).cast_mut()),
+                ),
             )
             .field("backdrop_tile_mode", &self.backdrop_tile_mode)
             .field(
                 "color_space",
-                &ColorSpace::from_unshared_ptr_ref(&(self.color_space.as_ptr_or_null() as *mut _)),
+                &ColorSpace::from_unshared_ptr_ref(
+                    &self
+                        .color_space
+                        .map_or(ptr::null_mut(), |space| ptr::from_ref(space).cast_mut()),
+                ),
             )
             .field("flags", &self.flags)
             .field(
