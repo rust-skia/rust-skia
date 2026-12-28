@@ -361,6 +361,15 @@ native_transmutable!(sb::SkImage_RequiredProperties, RequiredProperties);
 /// GPU texture, YUV_ColorSpace data, or hardware buffer. Encoded streams supported
 /// include BMP, GIF, HEIF, ICO, JPEG, PNG, WBMP, WebP. Supported encoding details
 /// vary with platform.
+///
+/// # GPU images on other threads
+///
+/// While the [`crate::gpu::DirectContext`] of a Ganesh-backed [`Image`] is in use, drop the
+/// [`Image`], and everything that holds a clone of it, such as a [`Picture`], only on the thread of
+/// that context. [`Self::texture_size()`], [`Self::reinterpret_color_space()`], and the
+/// `async_rescale_and_read_pixels` functions need that thread, too. Skia does not synchronize them
+/// with the context, so another thread causes a data race. This is a known gap in the safety of this
+/// type, because the compiler can't tell a Ganesh-backed [`Image`] from one that is thread-safe.
 pub type Image = RCHandle<SkImage>;
 unsafe_send_sync!(Image);
 require_base_type!(SkImage, sb::SkRefCnt);
