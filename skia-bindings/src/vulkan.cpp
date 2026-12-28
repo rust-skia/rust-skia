@@ -1,6 +1,7 @@
 #include "include/core/SkContext.h"
 #include "include/gpu/MutableTextureState.h"
 #if defined(SK_GANESH)
+#include "ganesh.h"
 #include "include/gpu/ganesh/vk/GrBackendDrawableInfo.h"
 #include "include/gpu/ganesh/GrBackendSemaphore.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
@@ -177,10 +178,7 @@ extern "C" void C_GrBackendRenderTargets_SetVkImageLayout(GrBackendRenderTarget*
 extern "C" GrDirectContext* C_GrDirectContexts_MakeVulkan(
     const skgpu::VulkanBackendContext* vkBackendContext,
     const GrContextOptions* options) {
-    if (options) {
-        return GrDirectContexts::MakeVulkan(*vkBackendContext, *options).release();
-    }
-    return GrDirectContexts::MakeVulkan(*vkBackendContext).release();
+    return GrDirectContexts::MakeVulkan(*vkBackendContext, usableOptions(options)).release();
 }
 
 extern "C" SkContext* C_SkContexts_MakeGaneshVulkan(
@@ -188,7 +186,7 @@ extern "C" SkContext* C_SkContexts_MakeGaneshVulkan(
     const SkContextOptions* contextOptions,
     const GrContextOptions* grOptions) {
     return SkContexts::MakeGanesh(
-        *backendContext, *contextOptions, grOptions ? *grOptions : GrContextOptions()).release();
+        *backendContext, *contextOptions, usableOptions(grOptions)).release();
 }
 #endif
 

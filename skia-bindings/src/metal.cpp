@@ -3,6 +3,7 @@
 #endif
 
 #include "bindings.h"
+#include "ganesh.h"
 
 #if defined(SK_GANESH)
 #include "include/core/SkColorSpace.h"
@@ -85,11 +86,7 @@ extern "C" GrDirectContext *C_GrContext_MakeMetal(
     const GrMtlBackendContext *context,
     const GrContextOptions *options)
 {
-    if (options)
-    {
-        return GrDirectContexts::MakeMetal(*context, *options).release();
-    }
-    return GrDirectContexts::MakeMetal(*context).release();
+    return GrDirectContexts::MakeMetal(*context, usableOptions(options)).release();
 }
 
 extern "C" SkContext* C_SkContexts_MakeGaneshMetal(
@@ -97,7 +94,7 @@ extern "C" SkContext* C_SkContexts_MakeGaneshMetal(
     const SkContextOptions* contextOptions,
     const GrContextOptions* grOptions) {
     return SkContexts::MakeGanesh(
-        *context, *contextOptions, grOptions ? *grOptions : GrContextOptions()).release();
+        *context, *contextOptions, usableOptions(grOptions)).release();
 }
 
 //
