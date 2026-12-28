@@ -222,7 +222,7 @@ impl Typeface {
     /// - `text` encoded text input.
     /// - `glyphs` output glyph IDs.
     pub fn text_to_glyphs(&self, text: impl EncodedText, glyphs: &mut [GlyphId]) -> usize {
-        let (ptr, size, encoding) = text.as_raw();
+        let (ptr, size, encoding) = text.encoded().as_raw();
         unsafe {
             sb::C_SkTypeface_textToGlyphs(
                 self.native(),

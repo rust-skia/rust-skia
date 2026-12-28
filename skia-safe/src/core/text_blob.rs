@@ -110,7 +110,7 @@ impl TextBlob {
     /// - `text` character code points or glyphs drawn
     /// - `font` text size, typeface, text scale, and so on, used to draw
     pub fn from_text(text: impl EncodedText, font: &Font) -> Option<TextBlob> {
-        let (ptr, size, encoding) = text.as_raw();
+        let (ptr, size, encoding) = text.encoded().as_raw();
         TextBlob::from_ptr(unsafe {
             sb::C_SkTextBlob_MakeFromText(ptr, size, font.native(), encoding.into_native())
         })
@@ -132,7 +132,7 @@ impl TextBlob {
     ) -> Option<TextBlob> {
         // TODO: avoid that somehow.
         assert_eq!(x_pos.len(), font.count_text(&text));
-        let (ptr, size, encoding) = text.as_raw();
+        let (ptr, size, encoding) = text.encoded().as_raw();
         TextBlob::from_ptr(unsafe {
             sb::C_SkTextBlob_MakeFromPosTextH(
                 ptr,
@@ -154,7 +154,7 @@ impl TextBlob {
     /// - `font` font used for this run
     pub fn from_pos_text(text: impl EncodedText, pos: &[Point], font: &Font) -> Option<TextBlob> {
         assert_eq!(pos.len(), font.count_text(&text));
-        let (ptr, size, encoding) = text.as_raw();
+        let (ptr, size, encoding) = text.encoded().as_raw();
         TextBlob::from_ptr(unsafe {
             sb::C_SkTextBlob_MakeFromPosText(
                 ptr,
@@ -173,7 +173,7 @@ impl TextBlob {
         font: &Font,
     ) -> Option<TextBlob> {
         assert_eq!(xform.len(), font.count_text(&text));
-        let (ptr, size, encoding) = text.as_raw();
+        let (ptr, size, encoding) = text.encoded().as_raw();
         TextBlob::from_ptr(unsafe {
             sb::C_SkTextBlob_MakeFromRSXform(
                 ptr,

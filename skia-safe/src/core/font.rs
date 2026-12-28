@@ -356,7 +356,7 @@ impl Font {
     /// - `text` character storage encoded with [`crate::TextEncoding`]
     /// - `glyphs` storage for glyph indices; may be empty
     pub fn text_to_glyphs(&self, text: impl EncodedText, glyphs: &mut [GlyphId]) -> usize {
-        let (ptr, size, encoding) = text.as_raw();
+        let (ptr, size, encoding) = text.encoded().as_raw();
         unsafe {
             sb::C_SkFont_textToGlyphs(
                 self.native(),
@@ -383,7 +383,7 @@ impl Font {
     ///
     /// - `text` character storage encoded with [`crate::TextEncoding`]
     pub fn count_text(&self, text: impl EncodedText) -> usize {
-        let (ptr, size, encoding) = text.as_raw();
+        let (ptr, size, encoding) = text.encoded().as_raw();
         unsafe {
             sb::C_SkFont_textToGlyphs(
                 self.native(),
@@ -428,7 +428,7 @@ impl Font {
     /// Returns the sum of the default advance widths.
     pub fn measure_text(&self, text: impl EncodedText, paint: Option<&Paint>) -> (scalar, Rect) {
         let mut bounds = Rect::default();
-        let (ptr, size, encoding) = text.as_raw();
+        let (ptr, size, encoding) = text.encoded().as_raw();
         let width = unsafe {
             self.native().measureText(
                 ptr,
