@@ -298,6 +298,25 @@ impl YUVAPixmaps {
         }
     }
 
+    /// Returns `true` if pixels that `info` describes fit into the planes.
+    pub(crate) fn can_hold(&self, info: &YUVAPixmapInfo) -> bool {
+        NativePartialEq::eq(self.yuva_info(), info.yuva_info())
+            && self.planes().iter().enumerate().all(|(i, plane)| {
+                info.plane_info(i) == Some(plane.info())
+                    && info
+                        .row_bytes(i)
+                        .is_some_and(|min| plane.row_bytes() >= min)
+            })
+    }
+
+    /// Returns `true` if nothing else can read the pixels, so that they may be written.
+    pub(crate) fn owns_pixels(&self) -> bool {
+        let data = self.native().fData.fPtr;
+        // Memory that someone else releases can also be used by them, or be read-only.
+        !data.is_null()
+            && unsafe { NativeRefCounted::unique(&*data) && (*data).fReleaseProc.is_none() }
+    }
+
     pub fn yuva_info(&self) -> &YUVAInfo {
         YUVAInfo::from_native_ref(&self.native().fYUVAInfo)
     }

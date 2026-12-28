@@ -176,6 +176,39 @@ fn a_text_blob_has_no_cluster_past_its_text() {
     assert!(make(3).is_none());
 }
 
+#[cfg(feature = "jpeg")]
+mod codec {
+    use skia_safe::codec::Result;
+    use skia_safe::yuva_pixmap_info::SupportedDataTypes;
+    use skia_safe::{Codec, Color, EncodedImageFormat, YUVAPixmapInfo, YUVAPixmaps, surfaces};
+
+    #[test]
+    fn planes_of_another_size_are_rejected() {
+        let mut codec = jpeg_codec();
+        let info = codec.query_yuva_info(&SupportedDataTypes::all()).unwrap();
+        let mut pixmaps = YUVAPixmaps::allocate(&info).unwrap();
+        assert_eq!(codec.get_yuva_planes(&mut pixmaps), Result::Success);
+
+        let small = info.yuva_info().with_dimensions((16, 16)).unwrap();
+        let small = YUVAPixmapInfo::from_data_type(&small, info.data_type(), None).unwrap();
+        let mut pixmaps = YUVAPixmaps::allocate(&small).unwrap();
+        assert_eq!(
+            codec.get_yuva_planes(&mut pixmaps),
+            Result::InvalidParameters
+        );
+    }
+
+    fn jpeg_codec() -> Codec<'static> {
+        let mut surface = surfaces::raster_n32_premul((64, 64)).unwrap();
+        surface.canvas().clear(Color::RED);
+        let jpeg = surface
+            .image_snapshot()
+            .encode(None, EncodedImageFormat::JPEG, 90)
+            .unwrap();
+        Codec::from_data(jpeg).unwrap()
+    }
+}
+
 /// These types are not trivial in C++, so passing them by value from Rust breaks the ABI.
 #[cfg(feature = "svg")]
 #[test]

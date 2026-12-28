@@ -495,8 +495,16 @@ impl Codec<'_> {
     /// [`Codec::query_yuva_info()`].
     ///
     /// - `pixmaps` Contains preallocated pixmaps configured according to a successful call to
-    ///   [`Codec::query_yuva_info()`].
-    pub fn get_yuva_planes(&mut self, pixmaps: &YUVAPixmaps) -> Result {
+    ///   [`Codec::query_yuva_info()`]. Returns [`Result::InvalidParameters`] if they don't match it,
+    ///   or if they share their memory, for example with the [`Data`] they were created from.
+    pub fn get_yuva_planes(&mut self, pixmaps: &mut YUVAPixmaps) -> Result {
+        // Skia would write past the end of planes that are too small.
+        let fits = self
+            .query_yuva_info(&SupportedDataTypes::all())
+            .is_some_and(|info| pixmaps.can_hold(&info));
+        if !fits || !pixmaps.owns_pixels() {
+            return Result::InvalidParameters;
+        }
         unsafe { sb::SkCodec_getYUVAPlanes(self.native_ptr(), pixmaps.native()) }
     }
 
