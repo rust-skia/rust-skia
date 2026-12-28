@@ -10,8 +10,9 @@ use skia_safe::yuva_info::{PlaneConfig, Subsampling};
 use skia_safe::yuva_pixmap_info::DataType;
 use skia_safe::{
     AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, ImageInfo, NotWritable, Path,
-    PictureRecorder, Pixmap, Point, ReadPixelsError, Rect, SamplingOptions, Surface, YUVAInfo,
-    YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, meshes, surfaces,
+    PathBuilder, PathContourIter, PathIter, PathVerb, PictureRecorder, Pixmap, Point,
+    ReadPixelsError, Rect, SamplingOptions, Surface, YUVAInfo, YUVAPixmapInfo, YUVAPixmaps,
+    YUVColorSpace, meshes, path, surfaces,
 };
 #[cfg(any(feature = "pdf", feature = "textlayout"))]
 use skia_safe::{Font, FontMgr, FontStyle};
@@ -209,6 +210,58 @@ fn a_mesh_buffer_in_main_memory_is_updated_only_while_nothing_else_holds_it() {
     drop(holders);
     assert!(vertices.update(None, &[1; 8], 0));
     assert!(indices.update(None, &[1; 8], 0));
+}
+
+#[test]
+fn a_conic_is_not_split_into_more_points_than_the_buffer_holds() {
+    let mut points = [Point::default(); 1];
+    for pow2 in [1, 63, 64, usize::MAX] {
+        let quads = Path::convert_conic_to_quads((0, 0), (1, 1), (2, 0), 0.5, &mut points, pow2);
+        assert_eq!(quads, None);
+    }
+}
+
+#[test]
+fn only_a_conic_has_a_weight() {
+    let path = PathBuilder::new()
+        .move_to((0, 0))
+        .conic_to((1, 1), (2, 0), 0.5)
+        .line_to((3, 3))
+        .detach();
+    let mut iter = path::Iter::new(&path, false);
+    assert_eq!(iter.conic_weight(), None);
+    let mut weights = Vec::new();
+    while iter.next().is_some() {
+        weights.push(iter.conic_weight());
+    }
+    assert_eq!(weights, [None, Some(0.5), None]);
+}
+
+#[test]
+fn path_iterators_need_all_points_and_weights() {
+    let points = [Point::default(); 4];
+    for (points, verbs, weights) in [
+        (&points[..1], &[PathVerb::Move, PathVerb::Quad][..], &[][..]),
+        (&points[..], &[PathVerb::Move, PathVerb::Conic], &[]),
+        (&points[..], &[PathVerb::Quad, PathVerb::Close], &[]),
+        // Skia takes the second close for a contour that has a point.
+        (
+            &points[..1],
+            &[PathVerb::Move, PathVerb::Close, PathVerb::Close],
+            &[],
+        ),
+    ] {
+        assert!(PathIter::new(points, verbs, weights).is_none());
+        assert!(PathContourIter::new(points, verbs, weights).is_none());
+    }
+    let verbs = [
+        PathVerb::Move,
+        PathVerb::Conic,
+        PathVerb::Close,
+        PathVerb::Move,
+    ];
+    assert!(PathIter::new(&points, &verbs, &[0.5]).is_some());
+    assert!(PathContourIter::new(&points, &verbs, &[0.5]).is_some());
 }
 
 #[cfg(feature = "jpeg")]

@@ -806,8 +806,14 @@ impl Path {
         pow2: usize,
     ) -> Option<usize> {
         let (p0, p1, p2) = (p0.into(), p1.into(), p2.into());
-        let max_pts_count = 1 + 2 * (1 << pow2);
-        if pts.len() >= max_pts_count {
+        // Skia would write past the end of `pts`.
+        let max_pts_count = pow2
+            .try_into()
+            .ok()
+            .and_then(|pow2| 2usize.checked_shl(pow2))
+            .filter(|count| *count != 0)
+            .map(|count| count + 1);
+        if max_pts_count.is_some_and(|max| pts.len() >= max) {
             Some(unsafe {
                 SkPath::ConvertConicToQuads(
                     p0.native(),
@@ -1043,26 +1049,33 @@ impl Path {
 /// Iterates through verb array, and associated [`Point`] array and conic weight.
 /// Provides options to treat open contours as closed, and to ignore
 /// degenerate data.
-#[repr(transparent)]
-pub struct Iter<'a>(SkPath_Iter, PhantomData<&'a Handle<SkPath>>);
+pub struct Iter<'a> {
+    iter: SkPath_Iter,
+    /// The weight of the conic that [`Iter::next()`] returned last, `None` for any other verb.
+    // Skia's iterator can't be asked for it later, because it doesn't tell whether its last verb was
+    // a conic, and without one, its pointer to the weight is invalid.
+    conic_weight: Option<scalar>,
+    // The native iterator reads the points of the path.
+    pd: PhantomData<&'a Path>,
+}
 
 impl NativeAccess for Iter<'_> {
     type Native = SkPath_Iter;
 
     fn native(&self) -> &SkPath_Iter {
-        &self.0
+        &self.iter
     }
 }
 
 impl NativeAccessMut for Iter<'_> {
     fn native_mut(&mut self) -> &mut SkPath_Iter {
-        &mut self.0
+        &mut self.iter
     }
 }
 
 impl Drop for Iter<'_> {
     fn drop(&mut self) {
-        unsafe { sb::C_SkPath_Iter_destruct(&mut self.0) }
+        unsafe { sb::C_SkPath_Iter_destruct(&mut self.iter) }
     }
 }
 
@@ -1075,7 +1088,7 @@ impl Default for Iter<'_> {
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Path_Iter_Iter>
     fn default() -> Self {
-        Iter(unsafe { SkPath_Iter::new() }, PhantomData)
+        Self::from_native_c(unsafe { SkPath_Iter::new() })
     }
 }
 
@@ -1089,7 +1102,7 @@ impl fmt::Debug for Iter<'_> {
     }
 }
 
-impl Iter<'_> {
+impl<'a> Iter<'a> {
     /// Sets [`Iter`] to return elements of verb array, [`Point`] array, and conic weight in
     /// path. If `force_close` is `true`, [`Iter`] will add [`Verb::Line`] and [`Verb::Close`] after each
     /// open contour. path is not altered.
@@ -1100,11 +1113,16 @@ impl Iter<'_> {
     /// Returns: [`Iter`] of path
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Path_Iter_const_SkPath>
-    pub fn new(path: &Path, force_close: bool) -> Self {
-        Self(
-            unsafe { SkPath_Iter::new1(path.native(), force_close) },
-            PhantomData,
-        )
+    pub fn new(path: &'a Path, force_close: bool) -> Self {
+        Self::from_native_c(unsafe { SkPath_Iter::new1(path.native(), force_close) })
+    }
+
+    fn from_native_c(iter: SkPath_Iter) -> Self {
+        Self {
+            iter,
+            conic_weight: None,
+            pd: PhantomData,
+        }
     }
 
     /// Sets [`Iter`] to return elements of verb array, [`Point`] array, and conic weight in
@@ -1115,9 +1133,10 @@ impl Iter<'_> {
     /// * `force_close` - `true` if open contours generate [`Verb::Close`]
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Path_Iter_setPath>
-    pub fn set_path(&mut self, path: &Path, force_close: bool) {
+    pub fn set_path(&mut self, path: &'a Path, force_close: bool) {
+        self.conic_weight = None;
         unsafe {
-            self.0.setPath(path.native(), force_close);
+            self.iter.setPath(path.native(), force_close);
         }
     }
 
@@ -1128,11 +1147,7 @@ impl Iter<'_> {
     ///
     /// Returns: conic weight for conic [`Point`] returned by `next()`
     pub fn conic_weight(&self) -> Option<scalar> {
-        #[allow(clippy::map_clone)]
-        self.native()
-            .fConicWeights
-            .into_non_null()
-            .map(|p| unsafe { *p.as_ref() })
+        self.conic_weight
     }
 
     /// Returns `true` if last [`Verb::Line`] returned by `next()` was generated
@@ -1175,6 +1190,7 @@ impl Iterator for Iter<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         let mut points = [Point::default(); Verb::MAX_POINTS];
         let verb = unsafe { self.native_mut().next(points.native_mut().as_mut_ptr()) };
+        self.conic_weight = (verb == Verb::Conic).then(|| unsafe { *self.iter.fConicWeights });
         if verb != Verb::Done {
             Some((verb, points[0..verb.points()].into()))
         } else {

@@ -105,7 +105,14 @@ impl PathIterRec<'_> {
 }
 
 impl<'a> PathIter<'a> {
-    pub fn new(points: &'a [Point], verbs: &'a [PathVerb], conics: &'a [f32]) -> Self {
+    /// Iterates over the verbs of a path, and the points and conic weights that belong to them.
+    ///
+    /// Returns `None` if a contour does not start with a move, or if `verbs` needs more points or
+    /// conic weights than there are.
+    pub fn new(points: &'a [Point], verbs: &'a [PathVerb], conics: &'a [f32]) -> Option<Self> {
+        if !is_complete(points, verbs, conics) {
+            return None;
+        }
         let iter: SkPathIter = construct(|iter| unsafe {
             sb::C_SkPathIter_Construct(
                 points.native().as_ptr(),
@@ -117,7 +124,7 @@ impl<'a> PathIter<'a> {
                 iter,
             )
         });
-        Self(iter, PhantomData)
+        Some(Self(iter, PhantomData))
     }
 
     pub(crate) fn from_native_c(native: SkPathIter) -> Self {
@@ -225,7 +232,14 @@ impl PathContourIterRec<'_> {
 }
 
 impl<'a> PathContourIter<'a> {
-    pub fn new(points: &'a [Point], verbs: &'a [PathVerb], conics: &'a [f32]) -> Self {
+    /// Iterates over the contours of a path.
+    ///
+    /// Returns `None` if a contour does not start with a move, or if `verbs` needs more points or
+    /// conic weights than there are.
+    pub fn new(points: &'a [Point], verbs: &'a [PathVerb], conics: &'a [f32]) -> Option<Self> {
+        if !is_complete(points, verbs, conics) {
+            return None;
+        }
         let iter: SkPathContourIter = construct(|iter| unsafe {
             sb::C_SkPathContourIter_Construct(
                 points.native().as_ptr(),
@@ -237,7 +251,7 @@ impl<'a> PathContourIter<'a> {
                 iter,
             )
         });
-        Self(iter, PhantomData)
+        Some(Self(iter, PhantomData))
     }
 
     #[allow(unused)]
@@ -253,6 +267,29 @@ impl<'a> Iterator for PathContourIter<'a> {
         try_construct(|r| unsafe { sb::C_SkPathContourIter_next(self.native_mut(), r) })
             .map(|r| PathContourIterRec(r.into_inner(), PhantomData))
     }
+}
+
+/// Returns `true` if every contour starts with a move, and the points and conic weights suffice for
+/// the verbs.
+///
+/// Otherwise, Skia reads behind the end of the points or ends the process.
+fn is_complete(points: &[Point], verbs: &[PathVerb], conics: &[f32]) -> bool {
+    let (mut needed_points, mut needed_conics) = (0, 0);
+    let mut starts_contour = true;
+    for verb in verbs {
+        if starts_contour && *verb != PathVerb::Move {
+            return false;
+        }
+        starts_contour = *verb == PathVerb::Close;
+        needed_points += match verb {
+            PathVerb::Move | PathVerb::Line => 1,
+            PathVerb::Quad | PathVerb::Conic => 2,
+            PathVerb::Cubic => 3,
+            PathVerb::Close => 0,
+        };
+        needed_conics += usize::from(*verb == PathVerb::Conic);
+    }
+    points.len() >= needed_points && conics.len() >= needed_conics
 }
 
 #[cfg(test)]
