@@ -4,12 +4,13 @@
 //! `just test-valgrind` runs them, too, and finds invalid reads that do not change a result.
 
 use std::hint;
+use std::mem::align_of;
 
 use skia_safe::yuva_info::{PlaneConfig, Subsampling};
 use skia_safe::yuva_pixmap_info::DataType;
 use skia_safe::{
-    Bitmap, Canvas, Color, Color4f, NotWritable, Path, Point, ReadPixelsError, Rect, Surface,
-    YUVAInfo, YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, surfaces,
+    Bitmap, Canvas, Color, Color4f, ImageInfo, NotWritable, Path, Pixmap, Point, ReadPixelsError,
+    Rect, Surface, YUVAInfo, YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, surfaces,
 };
 #[cfg(any(feature = "pdf", feature = "textlayout"))]
 use skia_safe::{Font, FontMgr, FontStyle};
@@ -106,6 +107,20 @@ fn a_bitmap_is_writable_again_after_its_canvas() {
     assert_eq!(read, Err(ReadPixelsError::NotRead));
     surface.read_pixels_to_bitmap(&mut bitmap, (0, 0)).unwrap();
     assert_eq!(bitmap.get_color((0, 0)), Color::GREEN);
+}
+
+#[test]
+fn misaligned_pixels_are_not_lent_out() {
+    let info = ImageInfo::new_n32_premul((1, 1), None);
+    let mut bytes = [0u8; 8];
+    let aligned = bytes.as_ptr().align_offset(align_of::<u32>());
+
+    let pixmap = Pixmap::new(&info, &mut bytes[aligned..], 4).unwrap();
+    assert!(pixmap.pixels::<u32>().is_some());
+
+    let pixmap = Pixmap::new(&info, &mut bytes[aligned + 1..], 4).unwrap();
+    assert!(pixmap.pixels::<u32>().is_none());
+    assert!(pixmap.pixels::<Color>().is_none());
 }
 
 /// Drawn into a PDF, such a cluster would make Skia read memory outside of the text.

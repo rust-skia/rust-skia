@@ -559,7 +559,7 @@ impl Surface {
     /// Returns: `true` if pixels were copied
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Surface_readPixels>
-    pub fn read_pixels_to_pixmap(&mut self, dst: &Pixmap, src: impl Into<IPoint>) -> bool {
+    pub fn read_pixels_to_pixmap(&mut self, dst: &mut Pixmap, src: impl Into<IPoint>) -> bool {
         let src = src.into();
         unsafe { self.native_mut().readPixels(dst.native(), src.x, src.y) }
     }

@@ -2,9 +2,10 @@ use std::{error, ffi, fmt, ptr};
 
 use skia_bindings::{self as sb, SkBitmap};
 
+use crate::prelude::*;
 use crate::{
     AlphaType, Color, Color4f, ColorSpace, ColorType, IPoint, IRect, ISize, Image, ImageInfo,
-    Matrix, Paint, PixelRef, Pixmap, SamplingOptions, Shader, TileMode, prelude::*,
+    Matrix, Paint, PixelRef, Pixmap, PixmapRef, SamplingOptions, Shader, TileMode,
 };
 
 /// [`Bitmap`] describes a two-dimensional raster pixel array. [`Bitmap`] is built on [`ImageInfo`],
@@ -824,14 +825,14 @@ impl Bitmap {
         .then_some(offset)
     }
 
-    /// Copies [`Bitmap`] pixel address, row bytes, and [`ImageInfo`] to pixmap, if address is
-    /// available, and returns `Some(Pixmap)`. If pixel address is not available, return `None`
-    /// and leave pixmap unchanged.
+    /// Returns the pixels of [`Bitmap`] for reading, or `None` if the pixel address is not
+    /// available.
+    ///
+    /// Use [`Self::peek_pixels_mut()`] to write to the pixels.
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Bitmap_peekPixels>
-    pub fn peek_pixels(&self) -> Option<Pixmap> {
-        let mut pixmap = Pixmap::default();
-        unsafe { self.native().peekPixels(pixmap.native_mut()) }.then_some(pixmap)
+    pub fn peek_pixels(&self) -> Option<PixmapRef<'_>> {
+        PixmapRef::try_construct(|pixmap| unsafe { self.native().peekPixels(pixmap) })
     }
 
     /// Returns the pixels of [`Bitmap`] for reading and writing. This is a rust-skia specific

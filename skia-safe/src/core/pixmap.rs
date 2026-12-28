@@ -13,7 +13,11 @@ use crate::{
     SamplingOptions, prelude::*,
 };
 use skia_bindings::{self as sb, SkPixmap};
-use std::{ffi::c_void, fmt, marker::PhantomData, mem, os::raw, ptr, slice};
+use std::ffi::c_void;
+use std::marker::PhantomData;
+use std::ops::Deref;
+use std::os::raw;
+use std::{fmt, mem, ptr, slice};
 
 #[repr(transparent)]
 pub struct Pixmap<'a> {
@@ -106,19 +110,37 @@ impl<'pixels> Pixmap<'pixels> {
         self
     }
 
-    /// Sets the subset width, height, pixel address to the intersection of the [`Pixmap`] with
-    /// `area`, if the intersection is not empty; and returns true. Otherwise, leaves the subset
-    /// unchanged and returns false.
+    /// Returns the intersection of the [`Pixmap`] with `area` for reading, or `None` if the
+    /// intersection is empty. The subset refers to the same pixels.
+    ///
+    /// Use [`Self::extract_subset_mut()`] to write to the subset.
     ///
     /// - `area` bounds to intersect with the pixmap
     #[must_use]
-    pub fn extract_subset(&self, area: impl AsRef<IRect>) -> Option<Self> {
-        let mut pixmap = Pixmap::default();
+    // Not `PixmapRef<'pixels>`, because `bytes_mut()` could then change the pixels of the subset.
+    pub fn extract_subset(&self, area: impl AsRef<IRect>) -> Option<PixmapRef<'_>> {
+        // Without pixels, Skia would return an invalid address that is not null.
+        self.addr().into_non_null()?;
+        PixmapRef::try_construct(|subset| unsafe {
+            self.native().extractSubset(subset, area.as_ref().native())
+        })
+    }
+
+    /// Returns the intersection of the [`Pixmap`] with `area` for reading and writing, or `None` if
+    /// the intersection is empty. The subset refers to the same pixels.
+    ///
+    /// - `area` bounds to intersect with the pixmap
+    #[must_use]
+    // Not `Pixmap<'pixels>`, because a second call could then return the same pixels again.
+    pub fn extract_subset_mut(&mut self, area: impl AsRef<IRect>) -> Option<Pixmap<'_>> {
+        // Without pixels, Skia would return an invalid address that is not null.
+        self.addr().into_non_null()?;
+        let mut subset = Pixmap::default();
         unsafe {
             self.native()
-                .extractSubset(pixmap.native_mut(), area.as_ref().native())
+                .extractSubset(subset.native_mut(), area.as_ref().native())
         }
-        .then_some(pixmap)
+        .then_some(subset)
     }
 
     /// Returns the width, height, alpha type, color type, and color space.
@@ -377,13 +399,16 @@ impl<'pixels> Pixmap<'pixels> {
     }
 
     /// Access the underlying pixels as a byte array. This is a rust-skia specific function.
-    pub fn bytes(&self) -> Option<&'pixels [u8]> {
+    // Not `&'pixels [u8]`, because `bytes_mut()` could then change the bytes while they are lent out.
+    pub fn bytes(&self) -> Option<&[u8]> {
         let addr = self.addr().into_non_null()?;
         let len = self.compute_byte_size();
         Some(unsafe { slice::from_raw_parts(addr.as_ptr() as *const _, len) })
     }
 
-    pub fn bytes_mut(&mut self) -> Option<&'pixels mut [u8]> {
+    /// Access the underlying pixels as a mutable byte array. This is a rust-skia specific function.
+    // Not `&'pixels mut [u8]`, because a second call could then return the same bytes again.
+    pub fn bytes_mut(&mut self) -> Option<&mut [u8]> {
         let addr = self.writable_addr().into_non_null()?;
         let len = self.compute_byte_size();
         Some(unsafe { slice::from_raw_parts_mut(addr.as_ptr() as *mut u8, len) })
@@ -394,14 +419,19 @@ impl<'pixels> Pixmap<'pixels> {
     /// The `Pixel` type must implement the _unsafe_ trait [`Pixel`] and must return `true` in
     /// [`Pixel::matches_color_type()`] when matched against the [`ColorType`] of this Pixmap's
     /// pixels.
-    pub fn pixels<P: Pixel>(&self) -> Option<&'pixels [P]> {
+    ///
+    /// Returns `None` if the pixels don't match, or if their address is not aligned for `P`.
+    pub fn pixels<P: Pixel>(&self) -> Option<&[P]> {
         let addr = self.addr().into_non_null()?;
 
         let info = self.info();
         let ct = info.color_type();
         let pixel_size = mem::size_of::<P>();
 
-        if info.bytes_per_pixel() == pixel_size && P::matches_color_type(ct) {
+        // The address can have any alignment, because `Pixmap::new()` accepts any byte slice.
+        let aligned = addr.cast::<P>().is_aligned();
+
+        if info.bytes_per_pixel() == pixel_size && P::matches_color_type(ct) && aligned {
             let len = self.compute_byte_size() / pixel_size;
             return Some(unsafe { slice::from_raw_parts(addr.as_ptr() as *const _, len) });
         }
@@ -429,10 +459,12 @@ impl<'pixels> Pixmap<'pixels> {
     /// - `dst` image info and pixel address to write to
     /// - `src` source position
     pub fn read_pixels_to_pixmap(&self, dst: &mut Pixmap, src: impl Into<IPoint>) -> bool {
+        let dst_info = dst.info().clone();
+        let dst_row_bytes = dst.row_bytes();
         let Some(dst_bytes) = dst.bytes_mut() else {
             return false;
         };
-        self.read_pixels(dst.info(), dst_bytes, dst.row_bytes(), src)
+        self.read_pixels(&dst_info, dst_bytes, dst_row_bytes, src)
     }
 
     /// Copies the pixmap to `dst`, scaling pixels to fit `dst.width()` and `dst.height()`, and
@@ -518,7 +550,59 @@ impl<'pixels> Pixmap<'pixels> {
     }
 }
 
-/// Implement this trait to use a pixel type in [`Handle<Pixmap>::pixels()`].
+/// A [`Pixmap`] for reading pixels that something else owns, such as an [`crate::Image`].
+///
+/// It dereferences to `&Pixmap` only. A [`Pixmap`] itself would let safe code write to pixels that
+/// other handles read at the same time.
+#[repr(transparent)]
+pub struct PixmapRef<'pixels>(Pixmap<'pixels>);
+
+impl<'pixels> Deref for PixmapRef<'pixels> {
+    type Target = Pixmap<'pixels>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl fmt::Debug for PixmapRef<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("PixmapRef").field(&self.0).finish()
+    }
+}
+
+impl<'pixels> PixmapRef<'pixels> {
+    /// Returns the pixels as a byte array that can outlive this [`PixmapRef`], or `None` if the
+    /// pixel address is null.
+    pub fn bytes(&self) -> Option<&'pixels [u8]> {
+        self.0.bytes().map(|bytes| unsafe { Self::extend(bytes) })
+    }
+
+    /// Returns the pixels as a slice that can outlive this [`PixmapRef`]. See [`Pixmap::pixels()`].
+    pub fn pixels<P: Pixel>(&self) -> Option<&'pixels [P]> {
+        self.0
+            .pixels()
+            .map(|pixels| unsafe { Self::extend(pixels) })
+    }
+
+    /// Extends the lifetime of a slice of this pixmap's pixels to `'pixels`.
+    ///
+    /// # Safety
+    ///
+    /// `slice` must refer to the pixels of a [`PixmapRef<'pixels>`].
+    unsafe fn extend<T>(slice: &[T]) -> &'pixels [T] {
+        unsafe { slice::from_raw_parts(slice.as_ptr(), slice.len()) }
+    }
+
+    /// Creates a [`PixmapRef`] from the pixmap that `init` sets, or returns `None` if `init` returns
+    /// `false`. The caller limits `'pixels` to the borrow of the owner of the pixels.
+    pub(crate) fn try_construct(init: impl FnOnce(&mut SkPixmap) -> bool) -> Option<Self> {
+        let mut pixmap = Pixmap::default();
+        init(pixmap.native_mut()).then_some(Self(pixmap))
+    }
+}
+
+/// Implement this trait to use a pixel type in [`Pixmap::pixels()`].
 ///
 /// # Safety
 ///

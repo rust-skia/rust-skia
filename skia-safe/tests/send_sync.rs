@@ -134,6 +134,9 @@ mod core {
     assert_not_impl_any!(PictureRecorder: Send, Sync);
     assert_not_impl_any!(PixelRef: Send, Sync);
     assert_not_impl_any!(Pixmap: Send, Sync);
+    assert_not_impl_any!(PixmapRef: Send, Sync);
+    // Only shared access to the pixels is allowed.
+    assert_not_impl_any!(PixmapRef: std::ops::DerefMut);
 
     assert_not_impl_any!(dyn Recorder: Send, Sync);
     assert_not_impl_any!(RecorderRef: Send, Sync);

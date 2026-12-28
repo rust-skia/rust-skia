@@ -10,7 +10,7 @@ use crate::gpu;
 use crate::prelude::*;
 use crate::{
     AlphaType, Bitmap, ColorSpace, ColorType, Data, EncodedImageFormat, IPoint, IRect, ISize,
-    ImageFilter, ImageGenerator, ImageInfo, Matrix, Paint, Picture, Pixmap, Recorder,
+    ImageFilter, ImageGenerator, ImageInfo, Matrix, Paint, Picture, Pixmap, PixmapRef, Recorder,
     SamplingOptions, Shader, SurfaceProps, TextureCompressionType, TileMode, YUVColorSpace,
 };
 
@@ -768,18 +768,12 @@ impl Image {
         })
     }
 
-    /// Copies [`Image`] pixel address, row bytes, and [`ImageInfo`] to pixmap, if address
-    /// is available, and returns `true`. If pixel address is not available, return
-    /// `false` and leave pixmap unchanged.
-    ///
-    /// - `pixmap`   storage for pixel state if pixels are readable; otherwise, ignored
-    ///
-    /// Returns: `true` if [`Image`] has direct access to pixels
+    /// Returns the pixels of [`Image`] for reading, or `None` if the pixel address is not
+    /// available, as for a GPU image.
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Image_peekPixels>
-    pub fn peek_pixels(&self) -> Option<Pixmap> {
-        let mut pixmap = Pixmap::default();
-        unsafe { self.native().peekPixels(pixmap.native_mut()) }.then_some(pixmap)
+    pub fn peek_pixels(&self) -> Option<PixmapRef<'_>> {
+        PixmapRef::try_construct(|pixmap| unsafe { self.native().peekPixels(pixmap) })
     }
 
     /// Returns `true` if the contents of [`Image`] was created on or uploaded to GPU memory,
@@ -942,7 +936,7 @@ impl Image {
     pub fn read_pixels_to_pixmap_with_context<'a>(
         &self,
         context: impl Into<Option<&'a mut gpu::DirectContext>>,
-        dst: &Pixmap,
+        dst: &mut Pixmap,
         src: impl Into<IPoint>,
         caching_hint: CachingHint,
     ) -> bool {
@@ -1172,7 +1166,7 @@ impl Image {
     #[must_use]
     pub fn scale_pixels(
         &self,
-        dst: &Pixmap,
+        dst: &mut Pixmap,
         sampling: impl Into<SamplingOptions>,
         caching_hint: impl Into<Option<CachingHint>>,
     ) -> bool {
