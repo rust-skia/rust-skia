@@ -139,9 +139,12 @@ impl RecordingContext {
         .unwrap()
     }
 
-    /// Returns this context as a [`RecorderRef`].
-    pub fn as_recorder(&mut self) -> &mut RecorderRef {
-        RecorderRef::from_ref_mut(unsafe { &mut *self.native_mut().asRecorder() })
+    /// Returns the [`crate::Recorder`] of this context.
+    ///
+    /// Pass it to functions that need a recorder, such as [`crate::Image::is_valid()`]:
+    /// `image.is_valid(Some(&mut context.as_recorder()))`.
+    pub fn as_recorder(&mut self) -> RecorderRef<'_> {
+        unsafe { RecorderRef::from_ptr(self.native_mut().asRecorder()) }
     }
 
     // TODO: Wrap Arenas (if used).

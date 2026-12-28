@@ -8,6 +8,7 @@ use skia_bindings::{self as sb, SkImage, SkImage_AsyncReadResult, SkRefCntBase};
 
 use crate::gpu;
 use crate::prelude::*;
+use crate::recorder::native_recorder_or_null;
 use crate::{
     AlphaType, Bitmap, ColorSpace, ColorType, Data, EncodedImageFormat, IPoint, IRect, ISize,
     ImageFilter, ImageGenerator, ImageInfo, Matrix, Paint, Picture, Pixel, Pixmap, PixmapRef,
@@ -807,14 +808,7 @@ impl Image {
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Image_isValid>
     pub fn is_valid(&self, recorder: Option<&mut dyn Recorder>) -> bool {
-        unsafe {
-            sb::C_SkImage_isValid(
-                self.native(),
-                recorder
-                    .map(|r| r.as_recorder_ref())
-                    .native_ptr_or_null_mut(),
-            )
-        }
+        unsafe { sb::C_SkImage_isValid(self.native(), native_recorder_or_null(recorder)) }
     }
 
     /// Create a new image by copying this image and scaling to fit the [`ImageInfo`]'s dimensions
@@ -1267,9 +1261,7 @@ impl Image {
         Image::from_ptr(unsafe {
             sb::C_SkImage_makeSubset(
                 self.native(),
-                recorder
-                    .map(|r| r.as_recorder_ref())
-                    .native_ptr_or_null_mut(),
+                native_recorder_or_null(recorder),
                 subset.as_ref().native(),
                 required_properties.native(),
             )
@@ -1480,9 +1472,7 @@ impl Image {
         Image::from_ptr(unsafe {
             sb::C_SkImage_makeColorSpace(
                 self.native(),
-                recorder
-                    .map(|r| r.as_recorder_ref())
-                    .native_ptr_or_null_mut(),
+                native_recorder_or_null(recorder),
                 color_space.into().into_ptr_or_null(),
                 required_properties.native(),
             )

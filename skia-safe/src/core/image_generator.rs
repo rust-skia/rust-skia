@@ -1,5 +1,6 @@
 use std::fmt;
 
+use crate::recorder::native_recorder_or_null;
 use crate::{Data, ImageInfo, Recorder, YUVAPixmapInfo, prelude::*, yuva_pixmap_info};
 use skia_bindings::{self as sb, SkImageGenerator};
 
@@ -42,14 +43,7 @@ impl ImageGenerator {
     ///
     /// - `recorder` optional recorder
     pub fn is_valid(&self, recorder: Option<&mut dyn Recorder>) -> bool {
-        unsafe {
-            sb::C_SkImageGenerator_isValid(
-                self.native(),
-                recorder
-                    .map(|r| r.as_recorder_ref())
-                    .native_ptr_or_null_mut(),
-            )
-        }
+        unsafe { sb::C_SkImageGenerator_isValid(self.native(), native_recorder_or_null(recorder)) }
     }
 
     /// Returns true if this generator will produce protected content.
