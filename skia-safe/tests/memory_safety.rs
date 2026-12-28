@@ -11,8 +11,8 @@ use skia_safe::vertices::{self, BuilderFlags, VertexMode};
 use skia_safe::yuva_info::{PlaneConfig, Subsampling};
 use skia_safe::yuva_pixmap_info::DataType;
 use skia_safe::{
-    AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, Data, ImageInfo, NotWritable, Path,
-    PathBuilder, PathContourIter, PathIter, PathVerb, PictureRecorder, Pixmap, Point,
+    AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, Data, ImageInfo, Matrix, NotWritable,
+    Path, PathBuilder, PathContourIter, PathIter, PathVerb, PictureRecorder, Pixmap, Point,
     ReadPixelsError, Rect, SamplingOptions, Surface, Vertices, YUVAInfo, YUVAPixmapInfo,
     YUVAPixmaps, YUVColorSpace, meshes, path, surfaces,
 };
@@ -225,6 +225,13 @@ fn a_mesh_buffer_in_main_memory_is_updated_only_while_nothing_else_holds_it() {
     drop(holders);
     assert!(vertices.update(None, &[1; 8], 0));
     assert!(indices.update(None, &[1; 8], 0));
+}
+
+#[test]
+#[should_panic]
+fn a_matrix_index_is_checked_when_writing() {
+    // Index 10 is in the next matrix.
+    [Matrix::default(); 2][0][10] = 42.0;
 }
 
 #[test]
