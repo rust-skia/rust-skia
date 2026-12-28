@@ -121,7 +121,75 @@ where
     }
 }
 
-pub type FontRunIterator = RefHandle<SkShaper_FontRunIterator>;
+/// Defines a run iterator that wraps a native one and stays bound to the text it reads.
+///
+/// The native iterators keep a pointer to the text, so a [`RefHandle`] alone would let safe code
+/// use one after the text is gone.
+macro_rules! text_run_iterator {
+    ($(#[$attr:meta])* $name:ident, $native:ty) => {
+        $(#[$attr])*
+        pub struct $name<'a> {
+            iterator: RefHandle<$native>,
+            /// The length of the text in bytes, compared with the text to shape.
+            utf8_bytes: usize,
+            pd: PhantomData<&'a str>,
+        }
+
+        impl $name<'_> {
+            /// Wraps a native iterator over a text of `utf8_bytes`, or returns `None` if `ptr` is
+            /// null.
+            ///
+            /// # Safety
+            ///
+            /// The caller must own the iterator, and the text it reads must live for the lifetime
+            /// of the returned value. The iterator must have been created with `utf8_bytes`.
+            unsafe fn from_ptr(ptr: *mut $native, utf8_bytes: usize) -> Option<Self> {
+                RefHandle::from_ptr(ptr).map(|iterator| Self {
+                    iterator,
+                    utf8_bytes,
+                    pd: PhantomData,
+                })
+            }
+
+            fn native(&self) -> &$native {
+                self.iterator.native()
+            }
+
+            /// Returns the native iterator for shaping `utf8`.
+            ///
+            /// Panics if the iterator was created for a text of another length. A shaper takes the
+            /// ends of the runs from the iterators, so it would read past the end of `utf8`.
+            fn native_ptr_for(&mut self, utf8: &str) -> *mut $native {
+                assert_eq!(
+                    self.utf8_bytes,
+                    utf8.len(),
+                    "the run iterator was not created for the text to shape"
+                );
+                self.iterator.native_ptr()
+            }
+        }
+
+        impl RunIterator for $name<'_> {
+            fn consume(&mut self) {
+                self.iterator.consume()
+            }
+
+            fn end_of_current_run(&self) -> usize {
+                self.iterator.end_of_current_run()
+            }
+
+            fn at_end(&self) -> bool {
+                self.iterator.at_end()
+            }
+        }
+    };
+}
+
+text_run_iterator!(
+    /// Splits a text into runs of equal fonts.
+    FontRunIterator,
+    SkShaper_FontRunIterator
+);
 
 impl NativeBase<SkShaper_RunIterator> for SkShaper_FontRunIterator {}
 
@@ -131,7 +199,7 @@ impl NativeDelete for SkShaper_FontRunIterator {
     }
 }
 
-impl fmt::Debug for FontRunIterator {
+impl fmt::Debug for FontRunIterator<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FontRunIterator")
             .field("current_font", &self.current_font())
@@ -139,11 +207,16 @@ impl fmt::Debug for FontRunIterator {
     }
 }
 
-impl FontRunIterator {
-    pub fn current_font(&self) -> &Font {
-        Font::from_native_ref(unsafe {
-            &*sb::C_SkShaper_FontRunIterator_currentFont(self.native())
-        })
+impl FontRunIterator<'_> {
+    /// Returns the font of the current run, or `None` before the first call to
+    /// [`RunIterator::consume()`], because there is no current run.
+    pub fn current_font(&self) -> Option<&Font> {
+        // Before the first run, some iterators have no font, and C++ would dereference null.
+        if self.end_of_current_run() == 0 {
+            return None;
+        }
+        unsafe { sb::C_SkShaper_FontRunIterator_currentFont(self.native()).as_ref() }
+            .map(Font::from_native_ref)
     }
 }
 
@@ -152,32 +225,44 @@ impl Shaper {
         utf8: &'a str,
         font: &Font,
         fallback: impl Into<Option<FontMgr>>,
-    ) -> Borrows<'a, FontRunIterator> {
+    ) -> FontRunIterator<'a> {
         let bytes = utf8.as_bytes();
-        FontRunIterator::from_ptr(unsafe {
-            sb::C_SkShaper_MakeFontMgrRunIterator(
-                bytes.as_ptr() as _,
+        unsafe {
+            FontRunIterator::from_ptr(
+                sb::C_SkShaper_MakeFontMgrRunIterator(
+                    bytes.as_ptr() as _,
+                    bytes.len(),
+                    font.native(),
+                    fallback.into().into_ptr_or_null(),
+                ),
                 bytes.len(),
-                font.native(),
-                fallback.into().into_ptr_or_null(),
             )
-        })
+        }
         .unwrap()
-        .borrows(utf8)
     }
 
     // TODO: m79: wrap MakeFontMgrRunIterator with requestName (borrowed), requestStyle and
     //       a LanguageRunIterator.
 
-    pub fn new_trivial_font_run_iterator(font: &Font, utf8_bytes: usize) -> FontRunIterator {
-        FontRunIterator::from_ptr(unsafe {
-            sb::C_SkShaper_TrivialFontRunIterator_new(font.native(), utf8_bytes)
-        })
+    pub fn new_trivial_font_run_iterator(
+        font: &Font,
+        utf8_bytes: usize,
+    ) -> FontRunIterator<'static> {
+        unsafe {
+            FontRunIterator::from_ptr(
+                sb::C_SkShaper_TrivialFontRunIterator_new(font.native(), utf8_bytes),
+                utf8_bytes,
+            )
+        }
         .unwrap()
     }
 }
 
-pub type BiDiRunIterator = RefHandle<SkShaper_BiDiRunIterator>;
+text_run_iterator!(
+    /// Splits a text into runs of equal bidi levels.
+    BiDiRunIterator,
+    SkShaper_BiDiRunIterator
+);
 
 impl NativeBase<SkShaper_RunIterator> for SkShaper_BiDiRunIterator {}
 
@@ -187,7 +272,7 @@ impl NativeDelete for SkShaper_BiDiRunIterator {
     }
 }
 
-impl fmt::Debug for BiDiRunIterator {
+impl fmt::Debug for BiDiRunIterator<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BiDiRunIterator")
             .field("current_level", &self.current_level())
@@ -195,7 +280,7 @@ impl fmt::Debug for BiDiRunIterator {
     }
 }
 
-impl BiDiRunIterator {
+impl BiDiRunIterator<'_> {
     /// The unicode bidi embedding level (even ltr, odd rtl).
     pub fn current_level(&self) -> u8 {
         unsafe { sb::C_SkShaper_BiDiRunIterator_currentLevel(self.native()) }
@@ -203,32 +288,43 @@ impl BiDiRunIterator {
 }
 
 impl Shaper {
-    pub fn new_bidi_run_iterator(utf8: &str, bidi_level: u8) -> Option<Borrows<BiDiRunIterator>> {
+    pub fn new_bidi_run_iterator(utf8: &str, bidi_level: u8) -> Option<BiDiRunIterator<'_>> {
         let bytes = utf8.as_bytes();
-        BiDiRunIterator::from_ptr(unsafe {
-            sb::C_SkShaper_MakeBidiRunIterator(bytes.as_ptr() as _, bytes.len(), bidi_level)
-        })
-        .map(|i| i.borrows(utf8))
+        unsafe {
+            BiDiRunIterator::from_ptr(
+                sb::C_SkShaper_MakeBidiRunIterator(bytes.as_ptr() as _, bytes.len(), bidi_level),
+                bytes.len(),
+            )
+        }
     }
 
-    pub fn new_icu_bidi_run_iterator(utf8: &str, level: u8) -> Option<Borrows<BiDiRunIterator>> {
+    pub fn new_icu_bidi_run_iterator(utf8: &str, level: u8) -> Option<BiDiRunIterator<'_>> {
         let bytes = utf8.as_bytes();
-        BiDiRunIterator::from_ptr(unsafe {
-            sb::C_SkShaper_MakeIcuBidiRunIterator(bytes.as_ptr() as _, bytes.len(), level)
-        })
-        .map(|i| i.borrows(utf8))
+        unsafe {
+            BiDiRunIterator::from_ptr(
+                sb::C_SkShaper_MakeIcuBidiRunIterator(bytes.as_ptr() as _, bytes.len(), level),
+                bytes.len(),
+            )
+        }
     }
 
     #[deprecated(
         since = "0.74.0",
         note = "use shapers::primitive::trivial_bidi_run_iterator()"
     )]
-    pub fn new_trivial_bidi_run_iterator(bidi_level: u8, utf8_bytes: usize) -> BiDiRunIterator {
+    pub fn new_trivial_bidi_run_iterator(
+        bidi_level: u8,
+        utf8_bytes: usize,
+    ) -> BiDiRunIterator<'static> {
         shapers::primitive::trivial_bidi_run_iterator(bidi_level, utf8_bytes)
     }
 }
 
-pub type ScriptRunIterator = RefHandle<SkShaper_ScriptRunIterator>;
+text_run_iterator!(
+    /// Splits a text into runs of equal scripts.
+    ScriptRunIterator,
+    SkShaper_ScriptRunIterator
+);
 
 impl NativeBase<SkShaper_RunIterator> for SkShaper_ScriptRunIterator {}
 
@@ -238,7 +334,7 @@ impl NativeDelete for SkShaper_ScriptRunIterator {
     }
 }
 
-impl fmt::Debug for ScriptRunIterator {
+impl fmt::Debug for ScriptRunIterator<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ScriptRunIterator")
             .field("current_script", &self.current_script())
@@ -246,7 +342,7 @@ impl fmt::Debug for ScriptRunIterator {
     }
 }
 
-impl ScriptRunIterator {
+impl ScriptRunIterator<'_> {
     /// Should be ISO 15924 codes.
     pub fn current_script(&self) -> FourByteTag {
         FourByteTag::from_native_c(unsafe {
@@ -256,40 +352,51 @@ impl ScriptRunIterator {
 }
 
 impl Shaper {
-    pub fn new_script_run_iterator(utf8: &str, script: FourByteTag) -> Borrows<ScriptRunIterator> {
+    pub fn new_script_run_iterator(utf8: &str, script: FourByteTag) -> ScriptRunIterator<'_> {
         let bytes = utf8.as_bytes();
-        ScriptRunIterator::from_ptr(unsafe {
-            sb::C_SkShaper_MakeScriptRunIterator(
-                bytes.as_ptr() as _,
+        unsafe {
+            ScriptRunIterator::from_ptr(
+                sb::C_SkShaper_MakeScriptRunIterator(
+                    bytes.as_ptr() as _,
+                    bytes.len(),
+                    script.into_native(),
+                ),
                 bytes.len(),
-                script.into_native(),
             )
-        })
+        }
         .unwrap()
-        .borrows(utf8)
     }
 
     // TODO: wrap MakeSkUnicodeHbScriptRunIterator (m88: uses type SkUnicode defined in src/).
 
-    pub fn new_hb_icu_script_run_iterator(utf8: &str) -> Borrows<ScriptRunIterator> {
+    pub fn new_hb_icu_script_run_iterator(utf8: &str) -> ScriptRunIterator<'_> {
         let bytes = utf8.as_bytes();
-        ScriptRunIterator::from_ptr(unsafe {
-            sb::C_SkShaper_MakeHbIcuScriptRunIterator(bytes.as_ptr() as _, bytes.len())
-        })
+        unsafe {
+            ScriptRunIterator::from_ptr(
+                sb::C_SkShaper_MakeHbIcuScriptRunIterator(bytes.as_ptr() as _, bytes.len()),
+                bytes.len(),
+            )
+        }
         .unwrap()
-        .borrows(utf8)
     }
 
     #[deprecated(
         since = "0.74.0",
         note = "use shapers::primitive::trivial_script_run_iterator"
     )]
-    pub fn new_trivial_script_run_iterator(bidi_level: u8, utf8_bytes: usize) -> ScriptRunIterator {
+    pub fn new_trivial_script_run_iterator(
+        bidi_level: u8,
+        utf8_bytes: usize,
+    ) -> ScriptRunIterator<'static> {
         shapers::primitive::trivial_script_run_iterator(bidi_level, utf8_bytes)
     }
 }
 
-pub type LanguageRunIterator = RefHandle<SkShaper_LanguageRunIterator>;
+text_run_iterator!(
+    /// Splits a text into runs of equal languages.
+    LanguageRunIterator,
+    SkShaper_LanguageRunIterator
+);
 
 impl NativeBase<SkShaper_RunIterator> for SkShaper_LanguageRunIterator {}
 
@@ -299,7 +406,7 @@ impl NativeDelete for SkShaper_LanguageRunIterator {
     }
 }
 
-impl fmt::Debug for LanguageRunIterator {
+impl fmt::Debug for LanguageRunIterator<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LanguageRunIterator")
             .field("current_language", &self.current_language())
@@ -307,7 +414,7 @@ impl fmt::Debug for LanguageRunIterator {
     }
 }
 
-impl LanguageRunIterator {
+impl LanguageRunIterator<'_> {
     /// Should be BCP-47; C locale names may also work.
     pub fn current_language(&self) -> &CStr {
         unsafe {
@@ -319,23 +426,30 @@ impl LanguageRunIterator {
 }
 
 impl Shaper {
-    pub fn new_std_language_run_iterator(utf8: &str) -> Option<LanguageRunIterator> {
-        // a LanguageRunIterator never accesses the UTF8 string, so it's safe to
-        // not borrow the string.
+    /// Returns an iterator with a single run in the language of the process locale.
+    pub fn new_std_language_run_iterator(utf8: &str) -> Option<LanguageRunIterator<'static>> {
         let bytes = utf8.as_bytes();
-        LanguageRunIterator::from_ptr(unsafe {
-            sb::C_SkShaper_MakeStdLanguageRunIterator(bytes.as_ptr() as _, bytes.len())
-        })
+        // `'static`, because the iterator uses only the length of the text.
+        unsafe {
+            LanguageRunIterator::from_ptr(
+                sb::C_SkShaper_MakeStdLanguageRunIterator(bytes.as_ptr() as _, bytes.len()),
+                bytes.len(),
+            )
+        }
     }
 
+    /// Returns an iterator with a single run of `utf8_bytes` in `language`.
     pub fn new_trivial_language_run_iterator(
         language: impl AsRef<str>,
         utf8_bytes: usize,
-    ) -> LanguageRunIterator {
+    ) -> LanguageRunIterator<'static> {
         let language = CString::new(language.as_ref()).unwrap();
-        LanguageRunIterator::from_ptr(unsafe {
-            sb::C_SkShaper_TrivialLanguageRunIterator_new(language.as_ptr(), utf8_bytes)
-        })
+        unsafe {
+            LanguageRunIterator::from_ptr(
+                sb::C_SkShaper_TrivialLanguageRunIterator_new(language.as_ptr(), utf8_bytes),
+                utf8_bytes,
+            )
+        }
         .unwrap()
     }
 }
@@ -490,9 +604,15 @@ mod sealed {
     use skia_bindings::SkShaper_RunHandler;
 
     pub trait AsRunHandler {
-        /// Calls `f` with the native run handler that C++ dispatches through. The handler only
-        /// lives for the duration of the call, so it cannot outlive the borrow of `self`.
-        fn with_native<F: FnOnce(&mut SkShaper_RunHandler)>(&mut self, token: Token, f: F);
+        /// Calls `f` with the native run handler that C++ dispatches through while it shapes
+        /// `utf8`. The handler only lives for the duration of the call, so it cannot outlive the
+        /// borrow of `self`.
+        fn with_native<F: FnOnce(&mut SkShaper_RunHandler)>(
+            &mut self,
+            token: Token,
+            utf8: &str,
+            f: F,
+        );
     }
 
     /// Proves that the caller is the shaper module. Without it, outside code could nest two
@@ -502,7 +622,12 @@ mod sealed {
 }
 
 impl<T: RunHandler> sealed::AsRunHandler for T {
-    fn with_native<F: FnOnce(&mut SkShaper_RunHandler)>(&mut self, _: sealed::Token, f: F) {
+    fn with_native<F: FnOnce(&mut SkShaper_RunHandler)>(
+        &mut self,
+        _: sealed::Token,
+        _: &str,
+        f: F,
+    ) {
         let param = unsafe { rust_run_handler::new_param(self) };
         let mut native = rust_run_handler::from_param(&param);
         f(native.base_mut())
@@ -519,7 +644,7 @@ impl Shaper {
         run_handler: &mut impl AsRunHandler,
     ) {
         let bytes = utf8.as_bytes();
-        run_handler.with_native(sealed::Token(()), |run_handler| unsafe {
+        run_handler.with_native(sealed::Token(()), utf8, |run_handler| unsafe {
             sb::C_SkShaper_shape(
                 self.native(),
                 bytes.as_ptr() as _,
@@ -536,23 +661,23 @@ impl Shaper {
     pub fn shape_with_iterators(
         &self,
         utf8: &str,
-        font_run_iterator: &mut FontRunIterator,
-        bidi_run_iterator: &mut BiDiRunIterator,
-        script_run_iterator: &mut ScriptRunIterator,
-        language_run_iterator: &mut LanguageRunIterator,
+        font_run_iterator: &mut FontRunIterator<'_>,
+        bidi_run_iterator: &mut BiDiRunIterator<'_>,
+        script_run_iterator: &mut ScriptRunIterator<'_>,
+        language_run_iterator: &mut LanguageRunIterator<'_>,
         width: scalar,
         run_handler: &mut impl AsRunHandler,
     ) {
         let bytes = utf8.as_bytes();
-        run_handler.with_native(sealed::Token(()), |run_handler| unsafe {
+        run_handler.with_native(sealed::Token(()), utf8, |run_handler| unsafe {
             sb::C_SkShaper_shape2(
                 self.native(),
                 bytes.as_ptr() as _,
                 bytes.len(),
-                font_run_iterator.native_ptr(),
-                bidi_run_iterator.native_ptr(),
-                script_run_iterator.native_ptr(),
-                language_run_iterator.native_ptr(),
+                font_run_iterator.native_ptr_for(utf8),
+                bidi_run_iterator.native_ptr_for(utf8),
+                script_run_iterator.native_ptr_for(utf8),
+                language_run_iterator.native_ptr_for(utf8),
                 width,
                 run_handler,
             )
@@ -563,24 +688,24 @@ impl Shaper {
     pub fn shape_with_iterators_and_features(
         &self,
         utf8: &str,
-        font_run_iterator: &mut FontRunIterator,
-        bidi_run_iterator: &mut BiDiRunIterator,
-        script_run_iterator: &mut ScriptRunIterator,
-        language_run_iterator: &mut LanguageRunIterator,
+        font_run_iterator: &mut FontRunIterator<'_>,
+        bidi_run_iterator: &mut BiDiRunIterator<'_>,
+        script_run_iterator: &mut ScriptRunIterator<'_>,
+        language_run_iterator: &mut LanguageRunIterator<'_>,
         features: &[Feature],
         width: scalar,
         run_handler: &mut impl AsRunHandler,
     ) {
         let bytes = utf8.as_bytes();
-        run_handler.with_native(sealed::Token(()), |run_handler| unsafe {
+        run_handler.with_native(sealed::Token(()), utf8, |run_handler| unsafe {
             sb::C_SkShaper_shape3(
                 self.native(),
                 bytes.as_ptr() as _,
                 bytes.len(),
-                font_run_iterator.native_ptr(),
-                bidi_run_iterator.native_ptr(),
-                script_run_iterator.native_ptr(),
-                language_run_iterator.native_ptr(),
+                font_run_iterator.native_ptr_for(utf8),
+                bidi_run_iterator.native_ptr_for(utf8),
+                script_run_iterator.native_ptr_for(utf8),
+                language_run_iterator.native_ptr_for(utf8),
                 features.as_ptr(),
                 features.len(),
                 width,
@@ -596,25 +721,25 @@ impl Shaper {
     pub fn shape_with_iterators_and_features_and_options(
         &self,
         utf8: &str,
-        font_run_iterator: &mut FontRunIterator,
-        bidi_run_iterator: &mut BiDiRunIterator,
-        script_run_iterator: &mut ScriptRunIterator,
-        language_run_iterator: &mut LanguageRunIterator,
+        font_run_iterator: &mut FontRunIterator<'_>,
+        bidi_run_iterator: &mut BiDiRunIterator<'_>,
+        script_run_iterator: &mut ScriptRunIterator<'_>,
+        language_run_iterator: &mut LanguageRunIterator<'_>,
         features: &[Feature],
         width: scalar,
         tracking: scalar,
         run_handler: &mut impl AsRunHandler,
     ) {
         let bytes = utf8.as_bytes();
-        run_handler.with_native(sealed::Token(()), |run_handler| unsafe {
+        run_handler.with_native(sealed::Token(()), utf8, |run_handler| unsafe {
             sb::C_SkShaper_shape4(
                 self.native(),
                 bytes.as_ptr() as _,
                 bytes.len(),
-                font_run_iterator.native_ptr(),
-                bidi_run_iterator.native_ptr(),
-                script_run_iterator.native_ptr(),
-                language_run_iterator.native_ptr(),
+                font_run_iterator.native_ptr_for(utf8),
+                bidi_run_iterator.native_ptr_for(utf8),
+                script_run_iterator.native_ptr_for(utf8),
+                language_run_iterator.native_ptr_for(utf8),
                 features.as_ptr(),
                 features.len(),
                 width,
@@ -700,40 +825,43 @@ mod rust_run_handler {
 }
 
 /// Helper for shaping text directly into a [`TextBlob`].
-#[repr(transparent)]
+///
+/// The `shape*` functions panic if they get it together with a text other than the one it was
+/// created with.
 #[derive(Debug)]
-pub struct TextBlobBuilderRunHandler<'text>(SkTextBlobBuilderRunHandler, PhantomData<&'text str>);
+pub struct TextBlobBuilderRunHandler<'text> {
+    native: SkTextBlobBuilderRunHandler,
+    text: &'text str,
+}
+
 impl NativeAccess for TextBlobBuilderRunHandler<'_> {
     type Native = SkTextBlobBuilderRunHandler;
 
     fn native(&self) -> &SkTextBlobBuilderRunHandler {
-        &self.0
+        &self.native
     }
 }
 
 impl NativeAccessMut for TextBlobBuilderRunHandler<'_> {
     fn native_mut(&mut self) -> &mut SkTextBlobBuilderRunHandler {
-        &mut self.0
+        &mut self.native
     }
 }
 
 impl NativeBase<SkShaper_RunHandler> for SkTextBlobBuilderRunHandler {}
 
 impl TextBlobBuilderRunHandler<'_> {
-    pub fn new(text: &str, offset: impl Into<Point>) -> TextBlobBuilderRunHandler {
+    pub fn new(text: &str, offset: impl Into<Point>) -> TextBlobBuilderRunHandler<'_> {
         let ptr = text.as_ptr();
-        // we can safely pass a ptr to the utf8 text string to the RunHandler, because it does not
-        // expect it to be 0 terminated, but this introduces another problem because
-        // we can never be sure that the RunHandler callbacks refer to that range. For
-        // now we ensure that by not exposing the RunHandler of a TextBlobBuilder.
-        let run_handler = construct(|rh| unsafe {
+        // The native handler does not expect the text to be 0 terminated.
+        let native = construct(|rh| unsafe {
             sb::C_SkTextBlobBuilderRunHandler_construct(
                 rh,
                 ptr as *const raw::c_char,
                 offset.into().native(),
             )
         });
-        TextBlobBuilderRunHandler(run_handler, PhantomData)
+        TextBlobBuilderRunHandler { native, text }
     }
 
     pub fn make_blob(&mut self) -> Option<TextBlob> {
@@ -748,8 +876,18 @@ impl TextBlobBuilderRunHandler<'_> {
 }
 
 impl sealed::AsRunHandler for TextBlobBuilderRunHandler<'_> {
-    fn with_native<F: FnOnce(&mut SkShaper_RunHandler)>(&mut self, _: sealed::Token, f: F) {
-        f(self.0.base_mut())
+    fn with_native<F: FnOnce(&mut SkShaper_RunHandler)>(
+        &mut self,
+        _: sealed::Token,
+        utf8: &str,
+        f: F,
+    ) {
+        // The native handler would read past the end of a shorter text.
+        assert_eq!(
+            self.text, utf8,
+            "the run handler was not created for the text to shape"
+        );
+        f(self.native.base_mut())
     }
 }
 
@@ -791,7 +929,10 @@ pub(crate) mod shapers {
         since = "0.74.0",
         note = "use shapers::primitive::trivial_bidi_run_iterator()"
     )]
-    pub fn trivial_bidi_run_iterator(bidi_level: u8, utf8_bytes: usize) -> BiDiRunIterator {
+    pub fn trivial_bidi_run_iterator(
+        bidi_level: u8,
+        utf8_bytes: usize,
+    ) -> BiDiRunIterator<'static> {
         primitive::trivial_bidi_run_iterator(bidi_level, utf8_bytes)
     }
 
@@ -799,7 +940,10 @@ pub(crate) mod shapers {
         since = "0.74.0",
         note = "use shapers::primitive::trivial_script_run_iterator()"
     )]
-    pub fn trivial_script_run_iterator(bidi_level: u8, utf8_bytes: usize) -> ScriptRunIterator {
+    pub fn trivial_script_run_iterator(
+        bidi_level: u8,
+        utf8_bytes: usize,
+    ) -> ScriptRunIterator<'static> {
         primitive::trivial_script_run_iterator(bidi_level, utf8_bytes)
     }
 
@@ -813,17 +957,29 @@ pub(crate) mod shapers {
             Shaper::from_ptr(unsafe { sb::C_SkShapers_Primitive_PrimitiveText() }).unwrap()
         }
 
-        pub fn trivial_bidi_run_iterator(bidi_level: u8, utf8_bytes: usize) -> BiDiRunIterator {
-            BiDiRunIterator::from_ptr(unsafe {
-                sb::C_SkShapers_Primitive_TrivialBidiRunIterator_new(bidi_level, utf8_bytes)
-            })
+        pub fn trivial_bidi_run_iterator(
+            bidi_level: u8,
+            utf8_bytes: usize,
+        ) -> BiDiRunIterator<'static> {
+            unsafe {
+                BiDiRunIterator::from_ptr(
+                    sb::C_SkShapers_Primitive_TrivialBidiRunIterator_new(bidi_level, utf8_bytes),
+                    utf8_bytes,
+                )
+            }
             .unwrap()
         }
 
-        pub fn trivial_script_run_iterator(bidi_level: u8, utf8_bytes: usize) -> ScriptRunIterator {
-            ScriptRunIterator::from_ptr(unsafe {
-                sb::C_SkShapers_Primitive_TrivialScriptRunIterator_new(bidi_level, utf8_bytes)
-            })
+        pub fn trivial_script_run_iterator(
+            bidi_level: u8,
+            utf8_bytes: usize,
+        ) -> ScriptRunIterator<'static> {
+            unsafe {
+                ScriptRunIterator::from_ptr(
+                    sb::C_SkShapers_Primitive_TrivialScriptRunIterator_new(bidi_level, utf8_bytes),
+                    utf8_bytes,
+                )
+            }
             .unwrap()
         }
     }

@@ -218,10 +218,81 @@ fn copied_svg_paints_and_references_draw_like_the_original() {
 
 #[cfg(feature = "textlayout")]
 mod textlayout {
+    use skia_safe::shaper::run_handler::{Buffer, RunInfo};
+    use skia_safe::shaper::{RunHandler, RunIterator, TextBlobBuilderRunHandler};
     use skia_safe::textlayout::Paragraph;
-    use skia_safe::{Point, TextBlobBuilder};
+    use skia_safe::{FontMgr, Point, Shaper, TextBlobBuilder, shapers};
 
     use super::font;
+
+    /// No typeface that the default one could be has a glyph for it.
+    const WITHOUT_GLYPH: &str = "\u{1F980}";
+
+    #[test]
+    #[should_panic(expected = "the run iterator was not created for the text to shape")]
+    fn a_run_iterator_shapes_its_text_only() {
+        let shaper = shapers::primitive::primitive_text();
+        shaper.shape_with_iterators(
+            "ab",
+            &mut Shaper::new_trivial_font_run_iterator(&font(), 100),
+            &mut shapers::primitive::trivial_bidi_run_iterator(0, 100),
+            &mut shapers::primitive::trivial_script_run_iterator(0, 100),
+            &mut Shaper::new_trivial_language_run_iterator("en", 100),
+            1000.0,
+            &mut IgnoreRuns::default(),
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "the run iterator was not created for the text to shape")]
+    fn a_language_run_iterator_shapes_its_text_only() {
+        let shaper = Shaper::new_shaper_driven_wrapper(FontMgr::new()).unwrap();
+        shaper.shape_with_iterators(
+            "ab",
+            &mut Shaper::new_trivial_font_run_iterator(&font(), 2),
+            &mut shapers::primitive::trivial_bidi_run_iterator(0, 2),
+            &mut shapers::primitive::trivial_script_run_iterator(0, 2),
+            &mut Shaper::new_trivial_language_run_iterator("en", 100),
+            1000.0,
+            &mut IgnoreRuns::default(),
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "the run handler was not created for the text to shape")]
+    fn a_blob_run_handler_shapes_its_text_only() {
+        let shaper = shapers::primitive::primitive_text();
+        let mut handler = TextBlobBuilderRunHandler::new("a", (0, 0));
+        shaper.shape("aaaaaaaa", &font(), true, 1000.0, &mut handler);
+    }
+
+    #[test]
+    fn a_font_run_iterator_needs_no_fallback() {
+        let mut runs = Shaper::new_font_mgr_run_iterator(WITHOUT_GLYPH, &font(), None);
+        runs.consume();
+        let typeface = runs.current_font().unwrap().typeface();
+        assert_eq!(typeface.unique_id(), font().typeface().unique_id());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_core_text_shaper_needs_no_fallback() {
+        let shaper = Shaper::new_core_text(shapers::ct::LineBreakMode::Default);
+        let blob = shaper.shape_text_blob(WITHOUT_GLYPH, &font(), true, 100.0, (0, 0));
+        assert!(blob.is_some());
+    }
+
+    #[test]
+    fn a_new_font_run_iterator_can_be_formatted() {
+        let runs = Shaper::new_font_mgr_run_iterator("a", &font(), FontMgr::new());
+        assert!(format!("{runs:?}").contains("None"));
+    }
+
+    #[test]
+    fn a_new_font_run_iterator_has_no_font() {
+        let runs = Shaper::new_font_mgr_run_iterator("a", &font(), FontMgr::new());
+        assert!(runs.current_font().is_none());
+    }
 
     /// Skia reads a point per glyph, which only the last blob stores.
     #[test]
@@ -244,6 +315,25 @@ mod textlayout {
         run_glyphs.copy_from_slice(&glyphs);
         points.copy_from_slice(&[Point::new(10.0, 20.0), Point::new(20.0, 20.0)]);
         assert!(!Paragraph::get_path(&mut builder.make().unwrap()).is_empty());
+    }
+
+    #[derive(Default)]
+    struct IgnoreRuns {
+        glyphs: Vec<skia_safe::GlyphId>,
+        positions: Vec<Point>,
+    }
+
+    impl RunHandler for IgnoreRuns {
+        fn begin_line(&mut self) {}
+        fn run_info(&mut self, _: &RunInfo) {}
+        fn commit_run_info(&mut self) {}
+        fn run_buffer(&mut self, info: &RunInfo) -> Buffer<'_> {
+            self.glyphs.resize(info.glyph_count, 0);
+            self.positions.resize(info.glyph_count, Point::default());
+            Buffer::new(&mut self.glyphs, &mut self.positions, None)
+        }
+        fn commit_run_buffer(&mut self, _: &RunInfo) {}
+        fn commit_line(&mut self) {}
     }
 }
 
