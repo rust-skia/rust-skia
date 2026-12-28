@@ -49,10 +49,12 @@ impl fmt::Debug for PathMeasure {
 /// Warning: Even if you pass in a `PathMeasure` with multiple contours, most of this struct's functions, including `length` only return the value for the first contour on the path (which is why they aren't `const`). You must exhaust `PathMeasure::next_contour`.
 ///
 /// ```
-/// use skia_safe::{PathMeasure, Point, Path};
+/// use skia_safe::{PathBuilder, PathMeasure};
 /// use std::f64::consts::PI;
-/// let mut path = Path::circle((0., 0.), 10.0, None);
-/// path.add_path(&Path::circle((100., 100.), 27.0, None), Point::default(), None);
+/// let path = PathBuilder::new()
+///     .add_circle((0., 0.), 10.0, None)
+///     .add_circle((100., 100.), 27.0, None)
+///     .detach();
 /// let mut measure = PathMeasure::new(&path, false, None);
 /// let mut lengths = vec![measure.length()];
 /// while measure.next_contour() {
