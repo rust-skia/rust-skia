@@ -836,7 +836,7 @@ pub mod codecs {
 
     use skia_bindings::{self as sb, SkCodecs_Decoder};
 
-    use super::Result;
+    use super::{Result, SelectionPolicy};
     use crate::{AlphaType, Codec, Image, interop::RustStream, prelude::*};
 
     /// A decoder implementation for a specific image format that can be passed to
@@ -908,10 +908,10 @@ pub mod codecs {
 
     // TODO: wrap Register()
 
-    /// Return an image using the encoded data, but attempts to defer decoding until the image is
-    /// actually used/drawn. This deferral allows the system to cache the result, either on the CPU
-    /// or on the GPU, depending on where the image is drawn. If memory is low, the cache may be
-    /// purged, causing the next draw of the image to have to re-decode.
+    /// Return an image using the encoded data of the stream, but attempts to defer decoding until
+    /// the image is actually used/drawn. This deferral allows the system to cache the result,
+    /// either on the CPU or on the GPU, depending on where the image is drawn. If memory is low,
+    /// the cache may be purged, causing the next draw of the image to have to re-decode.
     ///
     /// If `alpha_type` is `None`, the image's alpha type will be chosen automatically based on the
     /// image format. Transparent images will default to `[`AlphaType::Premul`]`. If `alpha_type`
@@ -919,16 +919,20 @@ pub mod codecs {
     /// Forcing opaque (passing `[`AlphaType::Opaque`]`) is not allowed, and will return `None`.
     ///
     /// If the encoded format is not supported, `None` is returned.
-    pub fn deferred_image(
-        codec: Codec<'_>,
+    ///
+    /// For encoded data in memory, use [`crate::images::deferred_from_encoded_data()`].
+    // `'static` and `Send`, because the image and its clones read from the stream for as long as they
+    // live, and on any thread that draws them.
+    pub fn deferred_image<T: io::Read + io::Seek + Send>(
+        stream: &'static mut T,
+        decoders: &[Decoder],
+        selection_policy: impl Into<Option<SelectionPolicy>>,
         alpha_type: impl Into<Option<AlphaType>>,
-    ) -> Option<Borrows<'_, Image>> {
+    ) -> Option<Image> {
+        let codec = Codec::from_stream(stream, decoders, selection_policy).ok()?;
         let alpha_type: Option<AlphaType> = alpha_type.into();
-        // Even though codec is getting consumed / moved here, we need to preserve the borrow of the
-        // input stream.
         Image::from_ptr(unsafe {
             sb::C_SkCodecs_DeferredImage(codec.inner.into_ptr(), alpha_type.as_ptr_or_null())
         })
-        .map(|h| unsafe { Borrows::unchecked_new(h) })
     }
 }
