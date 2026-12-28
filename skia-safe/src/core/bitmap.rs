@@ -541,14 +541,16 @@ impl Bitmap {
     /// Replaces `pixel_ref` and origin in [`Bitmap`]. `offset` specifies the offset within the
     /// [`PixelRef`] pixels for the top-left corner of the bitmap.
     ///
-    /// Asserts in debug builds if offset is out of range. Pins offset to legal range in release
-    /// builds.
-    ///
-    /// The caller is responsible for ensuring that the pixels match the [`ColorType`] and
-    /// [`AlphaType`] in [`ImageInfo`].
+    /// Uses the row bytes of `pixel_ref`. Removes the pixels if `pixel_ref` is `None`.
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Bitmap_setPixelRef>
-    pub fn set_pixel_ref(
+    ///
+    /// # Safety
+    ///
+    /// The pixels of `pixel_ref` must be valid for the width, height, and [`ColorType`] in
+    /// [`Self::info()`], starting at `offset`. Nothing checks that they have the same format, or
+    /// that they are large enough.
+    pub unsafe fn set_pixel_ref(
         &mut self,
         pixel_ref: impl Into<Option<PixelRef>>,
         offset: impl Into<IPoint>,
