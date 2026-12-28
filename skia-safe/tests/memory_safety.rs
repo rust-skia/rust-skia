@@ -11,7 +11,7 @@ use skia_safe::yuva_pixmap_info::DataType;
 use skia_safe::{
     AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, ImageInfo, NotWritable, Path,
     PictureRecorder, Pixmap, Point, ReadPixelsError, Rect, SamplingOptions, Surface, YUVAInfo,
-    YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, surfaces,
+    YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, meshes, surfaces,
 };
 #[cfg(any(feature = "pdf", feature = "textlayout"))]
 use skia_safe::{Font, FontMgr, FontStyle};
@@ -194,6 +194,21 @@ fn a_text_blob_has_no_cluster_past_its_text() {
     };
     assert!(make(2).is_some());
     assert!(make(3).is_none());
+}
+
+/// A `Picture` that holds the buffer can be drawn on another thread, and nothing shows whether a
+/// holder is a `Picture`.
+#[test]
+fn a_mesh_buffer_in_main_memory_is_updated_only_while_nothing_else_holds_it() {
+    let vertices = meshes::make_vertex_buffer(&[0; 8]).unwrap();
+    let indices = meshes::make_index_buffer(&[0; 8]).unwrap();
+    let holders = (vertices.clone(), indices.clone());
+
+    assert!(!vertices.update(None, &[1; 8], 0));
+    assert!(!indices.update(None, &[1; 8], 0));
+    drop(holders);
+    assert!(vertices.update(None, &[1; 8], 0));
+    assert!(indices.update(None, &[1; 8], 0));
 }
 
 #[cfg(feature = "jpeg")]

@@ -401,25 +401,33 @@ impl IndexBuffer {
         unsafe { sb::C_SkMesh_IndexBuffer_size(self.native()) }
     }
 
-    /// Modifies the data in the [`IndexBuffer`] by copying `data` into the buffer at `offset`.
-    /// Fails if `offset + data.len() > self.size()` or if either `offset` or `data.len()` is not
-    /// aligned to 4 bytes. The [`gpu::DirectContext`] must match that used to create the buffer.
-    /// We take it as a parameter to emphasize that the context must be used to update the data
-    /// and thus the context must be valid for the current thread.
+    /// Copies `data` into the [`IndexBuffer`] at `offset`, and returns whether that succeeded.
     ///
-    /// A CPU-backed buffer is updated with `None` and fails if a context is passed.
+    /// A GPU-backed buffer needs the `context` that created it. Every [`Mesh`] and clone that holds
+    /// the buffer sees the update.
     ///
-    /// The buffer is shared: every [`Mesh`] and clone that holds it sees the update.
+    /// A CPU-backed buffer needs `None`, and is updated only while nothing else holds it, because a
+    /// [`crate::Picture`] that recorded it can be drawn on another thread. Clones and [`Mesh`]es hold
+    /// it, too, so drop them before the update.
+    ///
+    /// Also returns `false` if `offset + data.len() > self.size()`, or if either `offset` or
+    /// `data.len()` is not aligned to 4 bytes.
+    #[must_use]
     pub fn update<'a>(
         &self,
         context: impl Into<Option<&'a mut gpu::DirectContext>>,
         data: &[u8],
         offset: usize,
     ) -> bool {
+        let mut context = context.into();
+        if context.is_none() && !unsafe { NativeRefCounted::unique(self.native()) } {
+            return false;
+        }
+
         unsafe {
             sb::C_SkMesh_IndexBuffer_update(
                 self.native_mut_force(),
-                context.into().native_ptr_or_null_mut(),
+                context.native_ptr_or_null_mut(),
                 data.as_ptr() as _,
                 offset,
                 data.len(),
@@ -451,25 +459,33 @@ impl VertexBuffer {
         unsafe { sb::C_SkMesh_VertexBuffer_size(self.native()) }
     }
 
-    /// Modifies the data in the [`VertexBuffer`] by copying `data` into the buffer at `offset`.
-    /// Fails if `offset + data.len() > self.size()` or if either `offset` or `data.len()` is not
-    /// aligned to 4 bytes. The [`gpu::DirectContext`] must match that used to create the buffer.
-    /// We take it as a parameter to emphasize that the context must be used to update the data
-    /// and thus the context must be valid for the current thread.
+    /// Copies `data` into the [`VertexBuffer`] at `offset`, and returns whether that succeeded.
     ///
-    /// A CPU-backed buffer is updated with `None` and fails if a context is passed.
+    /// A GPU-backed buffer needs the `context` that created it. Every [`Mesh`] and clone that holds
+    /// the buffer sees the update.
     ///
-    /// The buffer is shared: every [`Mesh`] and clone that holds it sees the update.
+    /// A CPU-backed buffer needs `None`, and is updated only while nothing else holds it, because a
+    /// [`crate::Picture`] that recorded it can be drawn on another thread. Clones and [`Mesh`]es hold
+    /// it, too, so drop them before the update.
+    ///
+    /// Also returns `false` if `offset + data.len() > self.size()`, or if either `offset` or
+    /// `data.len()` is not aligned to 4 bytes.
+    #[must_use]
     pub fn update<'a>(
         &self,
         context: impl Into<Option<&'a mut gpu::DirectContext>>,
         data: &[u8],
         offset: usize,
     ) -> bool {
+        let mut context = context.into();
+        if context.is_none() && !unsafe { NativeRefCounted::unique(self.native()) } {
+            return false;
+        }
+
         unsafe {
             sb::C_SkMesh_VertexBuffer_update(
                 self.native_mut_force(),
-                context.into().native_ptr_or_null_mut(),
+                context.native_ptr_or_null_mut(),
                 data.as_ptr() as _,
                 offset,
                 data.len(),
