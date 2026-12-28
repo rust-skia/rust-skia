@@ -707,10 +707,11 @@ mod textlayout {
 
     #[test]
     fn a_font_run_iterator_needs_no_fallback() {
-        let mut runs = Shaper::new_font_mgr_run_iterator(WITHOUT_GLYPH, &font(), None);
+        let font = font();
+        let mut runs = Shaper::new_font_mgr_run_iterator(WITHOUT_GLYPH, &font, None);
         runs.consume();
         let typeface = runs.current_font().unwrap().typeface();
-        assert_eq!(typeface.unique_id(), font().typeface().unique_id());
+        assert_eq!(typeface.unique_id(), font.typeface().unique_id());
     }
 
     #[cfg(target_os = "macos")]
