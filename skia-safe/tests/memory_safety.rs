@@ -6,13 +6,14 @@
 use std::hint;
 use std::mem::align_of;
 
+use skia_safe::vertices::{self, BuilderFlags, VertexMode};
 use skia_safe::yuva_info::{PlaneConfig, Subsampling};
 use skia_safe::yuva_pixmap_info::DataType;
 use skia_safe::{
     AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, ImageInfo, NotWritable, Path,
     PathBuilder, PathContourIter, PathIter, PathVerb, PictureRecorder, Pixmap, Point,
-    ReadPixelsError, Rect, SamplingOptions, Surface, YUVAInfo, YUVAPixmapInfo, YUVAPixmaps,
-    YUVColorSpace, meshes, path, surfaces,
+    ReadPixelsError, Rect, SamplingOptions, Surface, Vertices, YUVAInfo, YUVAPixmapInfo,
+    YUVAPixmaps, YUVColorSpace, meshes, path, surfaces,
 };
 #[cfg(any(feature = "pdf", feature = "textlayout"))]
 use skia_safe::{Font, FontMgr, FontStyle};
@@ -262,6 +263,50 @@ fn path_iterators_need_all_points_and_weights() {
     ];
     assert!(PathIter::new(&points, &verbs, &[0.5]).is_some());
     assert!(PathContourIter::new(&points, &verbs, &[0.5]).is_some());
+}
+
+#[test]
+fn a_vertices_builder_lends_out_zeros() {
+    let flags = BuilderFlags::HAS_COLORS | BuilderFlags::HAS_TEX_COORDS;
+    let mut builder = vertices::Builder::new(VertexMode::TriangleFan, 32, 32, flags);
+    assert_eq!(builder.positions(), [Point::default(); 32]);
+    assert_eq!(builder.indices().unwrap(), [0; 32]);
+    assert_eq!(builder.tex_coords().unwrap(), [Point::default(); 32]);
+    assert_eq!(builder.colors().unwrap(), [Color::TRANSPARENT; 32]);
+}
+
+#[test]
+fn vertices_need_valid_indices() {
+    let points = [Point::default(); 3];
+    let colors = [Color::RED; 3];
+    for (last_index, valid) in [(2, true), (3, false)] {
+        let mut builder =
+            vertices::Builder::new(VertexMode::Triangles, 3, 3, BuilderFlags::empty());
+        builder.indices().unwrap()[2] = last_index;
+        assert_eq!(builder.detach().is_some(), valid);
+
+        let indices = [0, 1, last_index];
+        let vertices = Vertices::new_copy(
+            VertexMode::Triangles,
+            &points,
+            &points,
+            &colors,
+            Some(&indices),
+        );
+        assert_eq!(vertices.is_some(), valid);
+    }
+}
+
+#[test]
+fn copied_vertices_need_a_color_and_a_texture_coordinate_each() {
+    let points = [Point::default(); 3];
+    let colors = [Color::RED; 3];
+    let new_copy = |texs, colors| {
+        Vertices::new_copy(VertexMode::Triangles, &points, texs, colors, None).is_some()
+    };
+    assert!(new_copy(&points, &colors));
+    assert!(!new_copy(&points[..2], &colors));
+    assert!(!new_copy(&points, &colors[..2]));
 }
 
 #[cfg(feature = "jpeg")]
