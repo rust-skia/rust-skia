@@ -47,13 +47,29 @@ impl Interface {
 
     /// Generic function for creating an [`Interface`] for either OpenGL or GLES. It calls
     /// `load_fn` to get each function address.
-    pub fn new_load_with<F>(load_fn: F) -> Option<Self>
+    ///
+    /// # Safety
+    ///
+    /// Skia calls the addresses that `load_fn` returns and can't check them, so a wrong one runs
+    /// arbitrary code.
+    ///
+    /// `load_fn` receives the name of an OpenGL function, such as `glGetString`, and must return
+    /// either null or the address of that function. The address must have the signature and the
+    /// calling convention that the OpenGL or EGL specification declares for the name.
+    ///
+    /// The functions must stay loaded for as long as the interface, one of its clones, or a
+    /// [`crate::gpu::ganesh::DirectContext`] created from it exists.
+    ///
+    /// Skia calls some of the functions before this function returns, so the OpenGL context they
+    /// belong to must be current on this thread.
+    pub unsafe fn new_load_with<F>(mut load_fn: F) -> Option<Self>
     where
         F: FnMut(&str) -> *const c_void,
     {
+        // C++ must not keep `load_fn`, because it is gone when this function returns.
         Self::from_ptr(unsafe {
             sb::C_GrGLInterface_MakeAssembledInterface(
-                &load_fn as *const _ as *mut c_void,
+                (&raw mut load_fn).cast(),
                 Some(gl_get_proc_fn_wrapper::<F>),
             ) as _
         })
@@ -61,13 +77,17 @@ impl Interface {
 
     /// Generic function for creating an [`Interface`] for either OpenGL or GLES. It calls
     /// `load_fn` to get each function address.
-    pub fn new_load_with_cstr<F>(load_fn: F) -> Option<Self>
+    ///
+    /// # Safety
+    ///
+    /// The requirements of [`Self::new_load_with()`] apply.
+    pub unsafe fn new_load_with_cstr<F>(mut load_fn: F) -> Option<Self>
     where
         F: FnMut(&std::ffi::CStr) -> *const c_void,
     {
         Self::from_ptr(unsafe {
             sb::C_GrGLInterface_MakeAssembledInterface(
-                &load_fn as *const _ as *mut c_void,
+                (&raw mut load_fn).cast(),
                 Some(gl_get_proc_fn_wrapper_cstr::<F>),
             ) as _
         })
