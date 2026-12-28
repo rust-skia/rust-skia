@@ -9,9 +9,9 @@ use std::mem::align_of;
 use skia_safe::yuva_info::{PlaneConfig, Subsampling};
 use skia_safe::yuva_pixmap_info::DataType;
 use skia_safe::{
-    AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, ImageInfo, NotWritable, Path, Pixmap,
-    Point, ReadPixelsError, Rect, SamplingOptions, Surface, YUVAInfo, YUVAPixmapInfo, YUVAPixmaps,
-    YUVColorSpace, surfaces,
+    AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, ImageInfo, NotWritable, Path,
+    PictureRecorder, Pixmap, Point, ReadPixelsError, Rect, SamplingOptions, Surface, YUVAInfo,
+    YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, surfaces,
 };
 #[cfg(any(feature = "pdf", feature = "textlayout"))]
 use skia_safe::{Font, FontMgr, FontStyle};
@@ -137,6 +137,26 @@ fn misaligned_pixels_are_not_lent_out() {
     let pixmap = Pixmap::new(&info, &mut bytes[aligned + 1..], 4).unwrap();
     assert!(pixmap.pixels::<u32>().is_none());
     assert!(pixmap.pixels::<Color>().is_none());
+}
+
+/// A picture is `Send`, so a draw into the surface must not reach the pixels it recorded.
+#[test]
+fn a_recorded_surface_draw_does_not_change_with_the_surface() {
+    let mut source = surface(Color::RED);
+    let snapshot = source.image_snapshot();
+    let mut recorder = PictureRecorder::new();
+    let canvas = recorder.begin_recording(Rect::from_wh(1.0, 1.0), false);
+    source.draw(canvas, (0, 0), SamplingOptions::default(), None);
+    let picture = recorder.finish_recording_as_picture(None).unwrap();
+
+    // The surface owns its pixels again and draws into them without a copy.
+    drop(snapshot);
+    source.canvas().clear(Color::BLUE);
+
+    let mut target = surface(Color::WHITE);
+    target.canvas().draw_picture(&picture, None, None);
+    let color = target.peek_pixels().unwrap().get_color((0, 0));
+    assert_eq!(color, Color::RED);
 }
 
 /// Drawn into a PDF, such a cluster would make Skia read memory outside of the text.

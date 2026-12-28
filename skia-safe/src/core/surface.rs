@@ -506,6 +506,14 @@ impl Surface {
     ) {
         let offset = offset.into();
         let sampling = sampling.into();
+        // A picture that records this draw must not change with the surface, so it gets an image
+        // that keeps its pixels.
+        if self.recording_context().is_none() {
+            if let Some(image) = self.make_temporary_image() {
+                canvas.draw_image_with_sampling_options(image, offset, sampling, paint);
+            }
+            return;
+        }
         unsafe {
             self.native_mut_for_reading().draw(
                 canvas.lock().ptr(),
