@@ -197,19 +197,24 @@ impl Paragraph {
         result
     }
 
-    pub fn visit<'a, F>(&mut self, mut visitor: F)
+    /// Calls `visitor` with the line number and the [`VisitorInfo`] of each run of glyphs, and with
+    /// `None` at the end of each line.
+    ///
+    /// The [`VisitorInfo`] is valid only during the call. A closure that is stored in a variable
+    /// before it is passed must declare the type of its second parameter.
+    pub fn visit<F>(&mut self, mut visitor: F)
     where
-        F: FnMut(usize, Option<&'a VisitorInfo>),
+        F: FnMut(usize, Option<&VisitorInfo>),
     {
         unsafe {
             sb::C_Paragraph_visit(
                 self.native_ptr(),
                 &mut visitor as *mut F as *mut _,
-                Some(visitor_trampoline::<'a, F>),
+                Some(visitor_trampoline::<F>),
             );
         }
 
-        unsafe extern "C" fn visitor_trampoline<'a, F: FnMut(usize, Option<&'a VisitorInfo>)>(
+        unsafe extern "C" fn visitor_trampoline<F: FnMut(usize, Option<&VisitorInfo>)>(
             ctx: *mut ffi::c_void,
             index: usize,
             info: *const sb::skia_textlayout_Paragraph_VisitorInfo,
@@ -223,22 +228,24 @@ impl Paragraph {
         }
     }
 
-    pub fn extended_visit<'a, F>(&mut self, mut visitor: F)
+    /// Calls `visitor` with the line number and the [`ExtendedVisitorInfo`] of each run of glyphs,
+    /// and with `None` at the end of each line.
+    ///
+    /// The [`ExtendedVisitorInfo`] is valid only during the call. A closure that is stored in a
+    /// variable before it is passed must declare the type of its second parameter.
+    pub fn extended_visit<F>(&mut self, mut visitor: F)
     where
-        F: FnMut(usize, Option<&'a ExtendedVisitorInfo>),
+        F: FnMut(usize, Option<&ExtendedVisitorInfo>),
     {
         unsafe {
             sb::C_Paragraph_extendedVisit(
                 self.native_ptr(),
                 &mut visitor as *mut F as *mut _,
-                Some(visitor_trampoline::<'a, F>),
+                Some(visitor_trampoline::<F>),
             );
         }
 
-        unsafe extern "C" fn visitor_trampoline<
-            'a,
-            F: FnMut(usize, Option<&'a ExtendedVisitorInfo>),
-        >(
+        unsafe extern "C" fn visitor_trampoline<F: FnMut(usize, Option<&ExtendedVisitorInfo>)>(
             ctx: *mut ffi::c_void,
             index: usize,
             info: *const sb::skia_textlayout_Paragraph_ExtendedVisitorInfo,
@@ -734,20 +741,14 @@ mod tests {
     #[serial_test::serial]
     fn test_visit() {
         let mut paragraph = mk_lorem_ipsum_paragraph();
-        let visitor = |line, info| {
-            println!("line {line}: {info:?}");
-        };
-        paragraph.visit(visitor);
+        paragraph.visit(|line, info| println!("line {line}: {info:?}"));
     }
 
     #[test]
     #[serial_test::serial]
     fn test_extended_visit() {
         let mut paragraph = mk_lorem_ipsum_paragraph();
-        let visitor = |line, info| {
-            println!("line {line}: {info:?}");
-        };
-        paragraph.extended_visit(visitor);
+        paragraph.extended_visit(|line, info| println!("line {line}: {info:?}"));
     }
 
     fn mk_lorem_ipsum_paragraph() -> Paragraph {

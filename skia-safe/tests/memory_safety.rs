@@ -220,7 +220,9 @@ fn copied_svg_paints_and_references_draw_like_the_original() {
 mod textlayout {
     use skia_safe::shaper::run_handler::{Buffer, RunInfo};
     use skia_safe::shaper::{RunHandler, RunIterator, TextBlobBuilderRunHandler};
-    use skia_safe::textlayout::Paragraph;
+    use skia_safe::textlayout::{
+        FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TextStyle,
+    };
     use skia_safe::{FontMgr, Point, Shaper, TextBlobBuilder, shapers};
 
     use super::font;
@@ -315,6 +317,61 @@ mod textlayout {
         run_glyphs.copy_from_slice(&glyphs);
         points.copy_from_slice(&[Point::new(10.0, 20.0), Point::new(20.0, 20.0)]);
         assert!(!Paragraph::get_path(&mut builder.make().unwrap()).is_empty());
+    }
+
+    /// Each run has one start more than glyphs, for the end of its text.
+    #[test]
+    fn an_extended_visit_gets_the_starts_of_every_run() {
+        let mut two_runs = paragraph(&[("b", 14.0), ("aaa", 30.0)]);
+        two_runs.layout(f32::INFINITY);
+        assert_eq!(utf8_starts(&mut two_runs), [vec![0, 1], vec![1, 2, 3, 4]]);
+
+        let mut two_lines = paragraph(&[("aaa bbb", 14.0)]);
+        two_lines.layout(f32::INFINITY);
+        let width_of_one_word = two_lines.max_intrinsic_width() * 0.75;
+        two_lines.layout(width_of_one_word);
+        let starts = utf8_starts(&mut two_lines);
+        assert_eq!(starts.len(), 2);
+        assert_eq!(starts[1], [4, 5, 6, 7]);
+    }
+
+    /// The number of glyphs once was cut to 16 bits, which made it negative.
+    #[test]
+    fn an_extended_visit_gets_all_glyphs_of_a_long_run() {
+        const GLYPHS: usize = 40_000;
+
+        let mut paragraph = paragraph(&[(&"a".repeat(GLYPHS), 14.0)]);
+        paragraph.layout(f32::INFINITY);
+        let mut glyphs = Vec::new();
+        paragraph.extended_visit(|_, info| {
+            if let Some(info) = info {
+                assert_eq!(info.glyphs().len(), info.count());
+                glyphs.push(info.count());
+            }
+        });
+        assert_eq!(glyphs.iter().sum::<usize>(), GLYPHS);
+    }
+
+    fn paragraph(runs: &[(&str, f32)]) -> Paragraph {
+        let mut fonts = FontCollection::new();
+        fonts.set_default_font_manager(FontMgr::new(), None);
+        let mut builder = ParagraphBuilder::new(&ParagraphStyle::new(), fonts);
+        for (text, font_size) in runs {
+            builder.push_style(TextStyle::new().set_font_size(*font_size));
+            builder.add_text(text);
+        }
+        builder.build()
+    }
+
+    fn utf8_starts(paragraph: &mut Paragraph) -> Vec<Vec<u32>> {
+        let mut starts = Vec::new();
+        paragraph.extended_visit(|_, info| {
+            if let Some(info) = info {
+                assert_eq!(info.utf8_starts().len(), info.count() + 1);
+                starts.push(info.utf8_starts().to_vec());
+            }
+        });
+        starts
     }
 
     #[derive(Default)]
