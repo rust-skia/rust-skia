@@ -263,9 +263,12 @@ where
             while count > 0 {
                 // A read error ends the skip like the end of the stream, because retrying an
                 // error that persists never returns (`skip_stops_at_read_error`).
-                let bytes = match val.read(&mut buf[..count.min(BUF_SIZE)]) {
+                let chunk = &mut buf[..count.min(BUF_SIZE)];
+                let bytes = match val.read(chunk) {
                     Ok(0) | Err(_) => break,
-                    Ok(bytes) => bytes,
+                    // A wrong `Read` implementation can report more bytes than it was asked for, and
+                    // `count` would underflow.
+                    Ok(bytes) => bytes.min(chunk.len()),
                 };
 
                 count -= bytes;
@@ -274,9 +277,14 @@ where
 
             out_bytes
         } else {
-            let buf: &mut [u8] = std::slice::from_raw_parts_mut(buf as _, count as _);
+            // A `Read` implementation could look at the uninitialized memory that Skia passes, or
+            // leave some of it unwritten.
+            ptr::write_bytes(buf.cast::<u8>(), 0, count);
+            let buf: &mut [u8] = std::slice::from_raw_parts_mut(buf.cast(), count);
 
-            val.read(buf).unwrap_or(0)
+            // Skia would read past the end of the buffer if a wrong `Read` implementation reported
+            // more bytes than fit.
+            val.read(buf).unwrap_or(0).min(count)
         }
     }
 }

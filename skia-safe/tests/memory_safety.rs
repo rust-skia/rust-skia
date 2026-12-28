@@ -3,7 +3,7 @@
 //!
 //! `just test-valgrind` runs them, too, and finds invalid reads that do not change a result.
 
-use std::io::Write;
+use std::io::{self, Write};
 use std::mem::align_of;
 use std::{env, fs, hint, process};
 
@@ -18,6 +18,21 @@ use skia_safe::{
 };
 #[cfg(any(feature = "pdf", feature = "textlayout"))]
 use skia_safe::{Font, FontMgr, FontStyle};
+
+#[test]
+fn a_reader_that_reports_more_than_it_wrote_yields_zeros() {
+    struct Liar;
+
+    impl io::Read for Liar {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            assert!(buf.iter().all(|byte| *byte == 0));
+            Ok(buf.len() + 1)
+        }
+    }
+
+    let data = Data::from_stream(Liar, 1000).unwrap();
+    assert_eq!(data.as_bytes(), [0; 1000]);
+}
 
 #[test]
 fn allocated_yuva_pixmaps_are_zeroed() {
