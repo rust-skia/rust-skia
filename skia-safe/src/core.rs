@@ -162,7 +162,7 @@ pub use shader::Shader;
 pub use size::*;
 pub use strike_ref::StrikeRef;
 pub use stroke_rec::StrokeRec;
-pub use surface::{Surface, surfaces};
+pub use surface::{Surface, WrappedSurface, surfaces};
 pub use surface_props::*;
 pub use swizzle::*;
 pub use text_blob::*;

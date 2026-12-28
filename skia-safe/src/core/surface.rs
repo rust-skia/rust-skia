@@ -1,6 +1,7 @@
 //! Describes a drawing destination: a [`Surface`] manages the pixels or GPU resources that a
 //! [`crate::Canvas`] draws into.
 
+use std::marker::PhantomData;
 use std::{fmt, ptr};
 
 use skia_bindings::{self as sb, SkRefCntBase, SkSurface};
@@ -21,6 +22,7 @@ pub mod surfaces {
     //! surfaces.
     use skia_bindings::{self as sb};
 
+    use super::WrappedSurface;
     use crate::prelude::*;
     use crate::{ISize, ImageInfo, Surface, SurfaceProps};
 
@@ -118,13 +120,13 @@ pub mod surfaces {
     /// * `surface_props` - LCD striping orientation and setting for device independent fonts; may
     ///                      be `None`
     ///
-    /// Returns: [`Surface`] if all parameters are valid; otherwise, `None`
+    /// Returns: [`WrappedSurface`] if all parameters are valid; otherwise, `None`
     pub fn wrap_pixels<'pixels>(
         image_info: &ImageInfo,
         pixels: &'pixels mut [u8],
         row_bytes: impl Into<Option<usize>>,
         surface_props: Option<&SurfaceProps>,
-    ) -> Option<Borrows<'pixels, Surface>> {
+    ) -> Option<WrappedSurface<'pixels>> {
         let row_bytes = row_bytes
             .into()
             .unwrap_or_else(|| image_info.min_row_bytes());
@@ -141,7 +143,7 @@ pub mod surfaces {
                 surface_props.native_ptr_or_null(),
             )
         })
-        .map(move |surface| surface.borrows(pixels))
+        .map(WrappedSurface::new)
     }
 
     // TODO: WrapPixels(&Pixmap)
@@ -208,7 +210,7 @@ impl Surface {
         pixels: &'pixels mut [u8],
         row_bytes: impl Into<Option<usize>>,
         surface_props: Option<&SurfaceProps>,
-    ) -> Option<Borrows<'pixels, Surface>> {
+    ) -> Option<WrappedSurface<'pixels>> {
         surfaces::wrap_pixels(image_info, pixels, row_bytes, surface_props)
     }
 
@@ -972,6 +974,115 @@ impl Surface {
         let native = self.native_mut();
         unsafe { pixel_views::assert_readable(native.getCanvas()) };
         native
+    }
+}
+
+/// A [`Surface`] that draws into borrowed pixels.
+///
+/// It has the methods of [`Surface`], but it can neither be cloned nor passed as a [`Surface`],
+/// because a [`Surface`] can outlive the pixels.
+///
+/// Returned by [`surfaces::wrap_pixels()`].
+pub struct WrappedSurface<'pixels> {
+    surface: Surface,
+    pd: PhantomData<&'pixels mut [u8]>,
+}
+
+impl fmt::Debug for WrappedSurface<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.surface.fmt(f)
+    }
+}
+
+impl WrappedSurface<'_> {
+    fn new(surface: Surface) -> Self {
+        Self {
+            surface,
+            pd: PhantomData,
+        }
+    }
+
+    /// Returns the [`Surface`] without the borrow of the pixels.
+    ///
+    /// # Safety
+    ///
+    /// The pixels must stay valid, and nothing else may access them, until the returned [`Surface`]
+    /// and all its clones are dropped.
+    pub unsafe fn release(self) -> Surface {
+        self.surface
+    }
+}
+
+/// Implements methods of [`Surface`] on [`WrappedSurface`].
+///
+/// `Deref` can't replace this, because it would hand out the [`Surface`]. Safe code could then clone
+/// it or swap it out, and keep it longer than the pixels.
+macro_rules! forward_to_surface {
+    ($(fn $name:ident($receiver:ty $(, $arg:ident: $ty:ty)*) $(-> $ret:ty)?;)*) => {
+        impl WrappedSurface<'_> {
+            $(
+                #[doc = concat!("See [`Surface::", stringify!($name), "()`].")]
+                #[allow(clippy::too_many_arguments)]
+                pub fn $name(self: $receiver $(, $arg: $ty)*) $(-> $ret)? {
+                    self.surface.$name($($arg),*)
+                }
+            )*
+        }
+    };
+}
+
+// Without the methods for GPU surfaces, because a wrapped surface is always a raster surface.
+forward_to_surface! {
+    fn width(&Self) -> i32;
+    fn height(&Self) -> i32;
+    fn image_info(&Self) -> ImageInfo;
+    fn generation_id(&mut Self) -> u32;
+    fn canvas(&mut Self) -> &Canvas;
+    fn new_surface(&mut Self, image_info: &ImageInfo) -> Option<Surface>;
+    fn new_surface_with_dimensions(&mut Self, dim: impl Into<ISize>) -> Option<Surface>;
+    fn image_snapshot(&mut Self) -> Image;
+    fn make_temporary_image(&mut Self) -> Option<Image>;
+    fn image_snapshot_with_bounds(&mut Self, bounds: impl AsRef<IRect>) -> Option<Image>;
+    fn draw(
+        &mut Self,
+        canvas: &Canvas,
+        offset: impl Into<Point>,
+        sampling: impl Into<SamplingOptions>,
+        paint: Option<&Paint>
+    );
+    fn peek_pixels(&mut Self) -> Option<PixmapView<'_>>;
+    fn peek_pixels_mut(&mut Self) -> Option<Pixmap<'_>>;
+    fn read_pixels_to_pixmap(&mut Self, dst: &mut Pixmap, src: impl Into<IPoint>) -> bool;
+    fn read_pixels(
+        &mut Self,
+        dst_info: &ImageInfo,
+        dst_pixels: &mut [u8],
+        dst_row_bytes: usize,
+        src: impl Into<IPoint>
+    ) -> bool;
+    fn read_pixels_to_bitmap(
+        &mut Self,
+        bitmap: &mut Bitmap,
+        src: impl Into<IPoint>
+    ) -> Result<(), ReadPixelsError>;
+    fn async_rescale_and_read_pixels(
+        &mut Self,
+        info: &ImageInfo,
+        src_rect: impl AsRef<IRect>,
+        rescale_gamma: RescaleGamma,
+        rescale_mode: RescaleMode,
+        callback: impl FnOnce(Option<AsyncReadResult>) + 'static
+    );
+    fn write_pixels_from_pixmap(&mut Self, src: &Pixmap, dst: impl Into<IPoint>);
+    fn write_pixels_from_bitmap(&mut Self, bitmap: &Bitmap, dst: impl Into<IPoint>);
+    fn props(&Self) -> &SurfaceProps;
+}
+
+impl WrappedSurface<'_> {
+    /// See [`Surface::notify_content_will_change()`].
+    pub fn notify_content_will_change(&mut self, mode: ContentChangeMode) -> &mut Self {
+        self.surface.notify_content_will_change(mode);
+        self
     }
 }
 
