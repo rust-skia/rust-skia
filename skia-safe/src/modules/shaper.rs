@@ -22,7 +22,6 @@ pub(crate) mod unicode;
 pub use run_handler::RunHandler;
 
 pub type Shaper = RefHandle<SkShaper>;
-unsafe_send_sync!(Shaper);
 
 impl NativeDelete for SkShaper {
     unsafe fn delete(ptr: *mut Self) {

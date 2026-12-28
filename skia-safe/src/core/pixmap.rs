@@ -5,8 +5,8 @@
 //! Use [`crate::Bitmap`] to draw pixels referenced by [`Pixmap`]; use [`crate::Surface`] to draw
 //! into pixels referenced by [`Pixmap`].
 //!
-//! [`Pixmap`] does not try to manage the lifetime of the pixel memory. Use [`crate::PixelRef`] to
-//! manage pixel memory; [`crate::PixelRef`] is safe across threads.
+//! [`Pixmap`] does not try to manage the lifetime of the pixel memory. Use [`crate::Bitmap`] to
+//! manage pixel memory.
 
 use crate::{
     AlphaType, Color, Color4f, ColorSpace, ColorType, IPoint, IRect, ISize, ImageInfo,

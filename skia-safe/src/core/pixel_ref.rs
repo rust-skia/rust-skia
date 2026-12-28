@@ -1,12 +1,12 @@
-//! The smart container for pixel memory, used with [`crate::Bitmap`]. This class can be
-//! shared/accessed between multiple threads.
+//! The smart container for pixel memory, used with [`crate::Bitmap`]. Several bitmaps can share one.
 
 use crate::{ISize, prelude::*};
 use skia_bindings::{self as sb, SkPixelRef, SkRefCntBase};
 use std::{fmt, os::raw::c_void};
 
+// Neither `Send` nor `Sync`, because marking the pixels as immutable on one thread while another
+// one reads the flag would be a data race.
 pub type PixelRef = RCHandle<SkPixelRef>;
-unsafe_send_sync!(PixelRef);
 require_type_equality!(sb::SkPixelRef_INHERITED, sb::SkRefCnt);
 
 impl NativeRefCountedBase for SkPixelRef {
@@ -71,6 +71,11 @@ impl PixelRef {
     /// for the lifetime of the pixel ref. This state can be set on a pixel ref, but it cannot be
     /// cleared once it is set.
     pub fn set_immutable(&mut self) {
+        // An `Image` that shares the pixels can read the flag on another thread, even though a
+        // `PixelRef` never leaves its own. So a flag that is set must not be written again.
+        if self.is_immutable() {
+            return;
+        }
         unsafe { self.native_mut().setImmutable() }
     }
 

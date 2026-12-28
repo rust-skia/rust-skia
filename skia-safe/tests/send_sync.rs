@@ -132,7 +132,7 @@ mod core {
 
     assert_impl_all!(Picture: Send, Sync);
     assert_not_impl_any!(PictureRecorder: Send, Sync);
-    assert_impl_all!(PixelRef: Send, Sync);
+    assert_not_impl_any!(PixelRef: Send, Sync);
     assert_not_impl_any!(Pixmap: Send, Sync);
 
     assert_not_impl_any!(dyn Recorder: Send, Sync);
@@ -370,7 +370,8 @@ mod textlayout {
     assert_impl_all!(paragraph::VisitorFlags: Send, Sync);
     assert_impl_all!(paragraph::GlyphClusterInfo: Send, Sync);
 
-    assert_impl_all!(ParagraphBuilder: Send, Sync);
+    // It shares its font collection, and through it the font managers and caches.
+    assert_not_impl_any!(ParagraphBuilder: Send, Sync);
     assert_impl_all!(StrutStyle: Send, Sync);
     assert_impl_all!(TextShadow: Send, Sync);
     assert_impl_all!(Decoration: Send, Sync);
@@ -396,12 +397,22 @@ mod shaper {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     assert_impl_all!(skia_safe::shapers::ct::LineBreakMode: Send, Sync);
 
-    assert_impl_all!(Shaper: Send, Sync);
+    // It shares its font manager.
+    assert_not_impl_any!(Shaper: Send, Sync);
     assert_not_impl_any!(FontRunIterator: Send, Sync);
     assert_not_impl_any!(BiDiRunIterator: Send, Sync);
     assert_not_impl_any!(ScriptRunIterator: Send, Sync);
     assert_not_impl_any!(LanguageRunIterator: Send, Sync);
     assert_not_impl_any!(TextBlobBuilderRunHandler: Send, Sync);
+}
+
+#[cfg(feature = "skottie")]
+mod skottie {
+    use skia_safe::skottie::*;
+    use static_assertions::*;
+
+    // RC, and seeking changes the animation through a shared reference.
+    assert_not_impl_any!(Animation: Send, Sync);
 }
 
 mod pathops {

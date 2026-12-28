@@ -25,7 +25,6 @@ use super::resources::NativeResourceProvider;
 ///
 /// Animations are reference-counted and can be cloned cheaply.
 pub type Animation = RCHandle<sb::skottie_Animation>;
-unsafe_send_sync!(Animation);
 require_base_type!(sb::skottie_Animation, SkNVRefCnt);
 
 impl NativeRefCounted for sb::skottie_Animation {

@@ -6,7 +6,6 @@ use super::{FontCollection, Paragraph, ParagraphStyle, PlaceholderStyle, TextSty
 use crate::prelude::*;
 
 pub type ParagraphBuilder = RefHandle<sb::skia_textlayout_ParagraphBuilder>;
-unsafe_send_sync!(ParagraphBuilder);
 
 impl NativeDelete for sb::skia_textlayout_ParagraphBuilder {
     unsafe fn delete(ptr: *mut Self) {
