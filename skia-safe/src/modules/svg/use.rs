@@ -29,9 +29,9 @@ impl DebugAttributes for Use {
 impl Use {
     skia_svg_macros::attrs! {
         SkSVGUse => {
-            x: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            y: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            href: Iri [get(value) => Iri::from_native_ref(value), set(value) => value.into_native()]
+            x: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            y: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            href: Iri [get(value) => Iri::from_native_ref(value), set(value) => value.native()]
         }
     }
 }

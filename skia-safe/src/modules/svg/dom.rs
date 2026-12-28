@@ -4,12 +4,10 @@ use std::{
     io::{self},
 };
 
-use crate::{
-    Canvas, Size,
-    interop::{MemoryStream, NativeStreamBase, RustStream},
-    prelude::*,
-    resources::NativeResourceProvider,
-};
+use crate::interop::{MemoryStream, NativeStreamBase, RustStream};
+use crate::prelude::*;
+use crate::resources::NativeResourceProvider;
+use crate::{Canvas, Size};
 use skia_bindings::{self as sb, SkRefCntBase};
 
 use super::Svg;

@@ -28,12 +28,14 @@ impl Poly {
         Self::from_ptr(unsafe { sb::C_SkSVGPoly_MakePolyline() }).unwrap()
     }
 
-    pub fn points(&self) -> &[Point] {
+    /// Returns a copy of the vertices.
+    pub fn points(&self) -> Vec<Point> {
         unsafe {
             safer::from_raw_parts(
                 Point::from_native_ptr(sb::C_SkSVGPoly_getPoints(self.native())),
                 sb::C_SkSVGPoly_getPointsCount(self.native()),
             )
+            .to_vec()
         }
     }
 }

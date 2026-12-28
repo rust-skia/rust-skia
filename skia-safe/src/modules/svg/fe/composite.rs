@@ -19,12 +19,12 @@ impl DebugAttributes for Composite {
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
         self.as_base()._dbg(
             builder
-                .field("input2", self.input2())
+                .field("input2", &self.input2())
                 .field("k1", &self.k1())
                 .field("k2", &self.k2())
                 .field("k3", &self.k3())
                 .field("k4", &self.k4())
-                .field("operator", self.operator()),
+                .field("operator", &self.operator()),
         );
     }
 }
@@ -32,12 +32,12 @@ impl DebugAttributes for Composite {
 impl Composite {
     skia_svg_macros::attrs! {
         SkSVGFeComposite => {
-            "in2" as input2: Input [get(value) => Input::from_native_ref(value), set(value) => value.into_native()],
-            *k1: scalar [get(value) => value, set(value) => value],
-            *k2: scalar [get(value) => value, set(value) => value],
-            *k3: scalar [get(value) => value, set(value) => value],
-            *k4: scalar [get(value) => value, set(value) => value],
-            operator: CompositeOperator [get(value) => value, set(value) => value]
+            "in2" as input2: Input [get(value) => Input::from_native_ref(value), set(value) => value.native()],
+            k1: scalar [get(value) => value, set(value) => &value],
+            k2: scalar [get(value) => value, set(value) => &value],
+            k3: scalar [get(value) => value, set(value) => &value],
+            k4: scalar [get(value) => value, set(value) => &value],
+            operator: CompositeOperator [get(value) => value, set(value) => &value]
         }
     }
 }

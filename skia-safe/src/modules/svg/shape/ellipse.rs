@@ -30,10 +30,10 @@ impl DebugAttributes for Ellipse {
 impl Ellipse {
     skia_svg_macros::attrs! {
         SkSVGEllipse => {
-            cx: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            cy: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            rx?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()],
-            ry?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()]
+            cx: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            cy: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            rx?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()],
+            ry?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()]
         }
     }
 }

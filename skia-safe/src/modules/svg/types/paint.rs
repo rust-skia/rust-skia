@@ -1,4 +1,4 @@
-use super::color::Fill;
+use super::{Fill, Iri};
 use crate::{Color, prelude::*};
 use skia_bindings as sb;
 use std::fmt;
@@ -8,6 +8,22 @@ pub type Paint = Handle<sb::SkSVGPaint>;
 impl NativeDrop for sb::SkSVGPaint {
     fn drop(&mut self) {
         unsafe { sb::C_SkSVGPaint_destruct(self) }
+    }
+}
+
+impl NativeClone for sb::SkSVGPaint {
+    fn clone(&self) -> Self {
+        let mut paint = construct(|uninitialized| unsafe {
+            sb::C_SkSVGPaint_Construct1(uninitialized, &self.fColor)
+        });
+        // The constructor always sets the type `Color` and an empty IRI.
+        paint.fType = self.fType;
+        drop(
+            paint
+                .fIRI
+                .replace_with(Iri::from_native_ref(&self.fIRI).clone()),
+        );
+        paint
     }
 }
 

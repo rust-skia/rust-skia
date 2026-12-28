@@ -29,9 +29,9 @@ impl DebugAttributes for Circle {
 impl Circle {
     skia_svg_macros::attrs! {
         SkSVGCircle => {
-            cx: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            cy: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            r: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()]
+            cx: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            cy: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            r: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()]
         }
     }
 }

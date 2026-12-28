@@ -32,12 +32,12 @@ impl DebugAttributes for Rect {
 impl Rect {
     skia_svg_macros::attrs! {
         SkSVGRect => {
-            x: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            y: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            width: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            height: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            rx?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()],
-            ry?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()]
+            x: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            y: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            width: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            height: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            rx?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()],
+            ry?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()]
         }
     }
 }

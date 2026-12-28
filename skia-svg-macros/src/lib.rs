@@ -8,9 +8,13 @@ use syn::parse::{Parse, ParseStream, Parser};
 use syn::punctuated::Punctuated;
 use syn::{Expr, Ident, LitStr, Token, Type, braced, bracketed, parenthesized, token};
 
+/// The getter or the setter of an attribute, which converts between its native and its Rust type.
+///
+/// `(ident) => body` or `(ident: ty) => body`.
 struct Property {
-    by_ref: Option<Token![&]>,
     ident: Ident,
+    /// The type of the setter's parameter. `None` if it is the type of the attribute.
+    ty: Option<Type>,
     body: Expr,
 }
 
@@ -18,16 +22,17 @@ impl Parse for Property {
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let content;
         parenthesized!(content in input);
-        let by_ref = content.parse()?;
         let ident = content.parse()?;
+        let ty = if content.peek(Token![:]) {
+            content.parse::<Token![:]>()?;
+            Some(content.parse()?)
+        } else {
+            None
+        };
         input.parse::<Token![=>]>()?;
         let body = input.parse()?;
 
-        Ok(Self {
-            by_ref,
-            ident,
-            body,
-        })
+        Ok(Self { ident, ty, body })
     }
 }
 
@@ -57,7 +62,6 @@ impl Parse for AttrName {
 }
 
 struct Attr {
-    copy: Option<Token![*]>,
     name: AttrName,
     optional: Option<Token![?]>,
     colon_token: Token![:],
@@ -73,7 +77,6 @@ impl Parse for Attr {
         let content;
 
         Ok(Self {
-            copy: input.parse()?,
             name: input.parse()?,
             optional: input.parse()?,
             colon_token: input.parse()?,
@@ -143,7 +146,6 @@ fn attrs2(input: TokenStream) -> TokenStream2 {
                     alias,
                 },
                  optional,
-                 copy,
                  ty,
                  getter:
                      Property {
@@ -153,14 +155,15 @@ fn attrs2(input: TokenStream) -> TokenStream2 {
                      },
                  setter:
                      Property {
-                         by_ref: setter_ref,
                          ident: setter_name,
+                         ty: setter_ty,
                          body: setter_body,
                      },
                  ..
              }| {
+                let attr_name = alias.map(|alias| alias.value()).unwrap_or_else(|| attr.to_string());
                 let native_name = Ident::new(
-                    &alias.map(|alias| alias.value()).unwrap_or_else(|| attr.to_string())
+                    &attr_name
                         .split('_')
                         .fold(String::new(), |mut data, word| {
                             write!(data, "{}{}", word[0..1].to_uppercase(), &word[1..]).unwrap();
@@ -186,48 +189,41 @@ fn attrs2(input: TokenStream) -> TokenStream2 {
                     Span::call_site(),
                 );
 
-                let getter = match [optional.is_some(), copy.is_some()] {
-                    [true, true] => quote! {
+                let setter_ty = setter_ty.unwrap_or_else(|| ty.clone());
+
+                let getter_doc = format!("Returns a copy of the `{attr_name}` attribute.");
+                let optional_getter_doc = format!(
+                    "Returns a copy of the `{attr_name}` attribute, or `None` if it is not set.",
+                );
+                let setter_doc = format!("Sets the `{attr_name}` attribute.");
+
+                // Other handles can change the node, so a reference into it must not leave the
+                // getter.
+                let getter = if optional.is_some() {
+                    quote! {
+                        #[doc = #optional_getter_doc]
                         pub fn #get_name(&self) -> Option<#ty> {
                             unsafe {
-                                if sb::#native_has_name(self.native()) {
-                                    let #getter_name = sb::#native_get_name(self.native()).as_ref().map(|value| *value);
-
-                                    #getter_body
-                                } else {
-                                    None
+                                if !sb::#native_has_name(self.native()) {
+                                    return None;
                                 }
+
+                                let #getter_name = sb::#native_get_name(self.native()).as_ref();
+                                let value_in_node = #getter_body;
+
+                                value_in_node.map(::std::borrow::ToOwned::to_owned)
                             }
                         }
-                    },
-                    [true, false] => quote! {
-                        pub fn #get_name(&self) -> Option<&#ty> {
-                            unsafe {
-                                if sb::#native_has_name(self.native()) {
-                                    let #getter_name = sb::#native_get_name(self.native()).as_ref();
-
-                                    #getter_body
-                                } else {
-                                    None
-                                }
-                            }
-                        }
-                    },
-                    [false, true] => quote! {
+                    }
+                } else {
+                    quote! {
+                        #[doc = #getter_doc]
                         pub fn #get_name(&self) -> #ty {
                             unsafe {
-                                let #getter_name = *sb::#native_get_name(self.native()).as_ref().unwrap_unchecked();
-
-                                #getter_body
-                            }
-                        }
-                    },
-                    [false, false] => quote! {
-                        pub fn #get_name(&self) -> &#ty {
-                            unsafe {
                                 let #getter_name = sb::#native_get_name(self.native()).as_ref().unwrap_unchecked();
+                                let value_in_node = #getter_body;
 
-                                #getter_body
+                                ::std::borrow::ToOwned::to_owned(value_in_node)
                             }
                         }
                     }
@@ -236,9 +232,12 @@ fn attrs2(input: TokenStream) -> TokenStream2 {
                 quote! {
                     #getter
 
-                    pub fn #set_name(&mut self, #setter_name: #setter_ref #ty) {
+                    #[doc = #setter_doc]
+                    ///
+                    /// The change is visible through all handles to this node.
+                    pub fn #set_name(&self, #setter_name: #setter_ty) {
                         unsafe {
-                            sb::#native_set_name(self.native_mut(), #setter_body)
+                            sb::#native_set_name(self.native_mut_force(), #setter_body)
                         }
                     }
                 }
@@ -251,6 +250,14 @@ fn attrs2(input: TokenStream) -> TokenStream2 {
     }
 }
 
+/// Generates a getter and a setter for each attribute of an SVG node.
+///
+/// An attribute has the form `name: Type [get(value) => .., set(value) => ..]`. A `?` after the
+/// name marks an optional one, and `"nativeName" as name` renames one.
+///
+/// The body of `get` turns a reference to the native value into a reference to the Rust value, or
+/// an `Option` of one into an `Option` of the other. The getter returns a copy of it. The body of
+/// `set` returns a reference to the native value. `set(value: OtherType)` changes its parameter.
 #[proc_macro]
 pub fn attrs(input: TokenStream) -> TokenStream {
     attrs2(input).into()

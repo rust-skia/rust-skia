@@ -5,7 +5,7 @@ use skia_bindings as sb;
 pub type Image = RCHandle<sb::SkSVGImage>;
 
 impl NodeSubtype for sb::SkSVGImage {
-    type Base = sb::SkSVGContainer;
+    type Base = sb::SkSVGTransformableNode;
 }
 
 impl_default_make!(Image, sb::C_SkSVGImage_Make);
@@ -21,7 +21,7 @@ impl DebugAttributes for Image {
                 .field("width", &self.width())
                 .field("height", &self.height())
                 .field("href", &self.href())
-                .field("preserve_aspect_ratio", self.preserve_aspect_ratio()),
+                .field("preserve_aspect_ratio", &self.preserve_aspect_ratio()),
         );
     }
 }
@@ -31,12 +31,12 @@ impl Image {
 
     skia_svg_macros::attrs! {
         SkSVGImage => {
-            x: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            y: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            width: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            height: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            href: Iri [get(value) => Iri::from_native_ref(value), set(value) => value.into_native()],
-            preserve_aspect_ratio: PreserveAspectRatio [get(value) => PreserveAspectRatio::from_native_ref(value), set(value) => value.into_native()]
+            x: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            y: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            width: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            height: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            href: Iri [get(value) => Iri::from_native_ref(value), set(value) => value.native()],
+            preserve_aspect_ratio: PreserveAspectRatio [get(value) => PreserveAspectRatio::from_native_ref(value), set(value) => value.native()]
         }
     }
 }

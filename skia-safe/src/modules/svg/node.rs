@@ -9,6 +9,15 @@ use skia_bindings as sb;
 
 pub type NodeTag = sb::SkSVGTag;
 
+/// A shared handle to an element of an SVG.
+///
+/// Clones of a handle, [`Dom::root`](super::Dom::root), and
+/// [`Container::children`](super::Container::children) refer to the same node, so a change through
+/// one handle is visible through all others. Setters therefore need only `&self`, and getters
+/// return copies.
+//
+// This is why a setter with `&self` is sound: no safe function returns a reference into a node, and
+// the handles are neither `Send` nor `Sync`.
 pub type Node = RCHandle<sb::SkSVGNode>;
 
 impl NativeRefCountedBase for sb::SkSVGNode {
@@ -78,36 +87,36 @@ impl Node {
     skia_svg_macros::attrs! {
         SkSVGNode => {
             // inherited
-            clip_rule?: FillRule [get(value) => value.map(|value| &value.fType), set(value) => sb::SkSVGFillRule { fType: value }],
-            color_interpolation?: ColorSpace [get(value) => value, set(value) => value],
-            color_interpolation_filters?: ColorSpace [get(value) => value, set(value) => value],
-            color?: Color [get(value) => value.map(Color::from_native_ref), set(value) => value.into_native()],
-            fill_rule?: FillRule [get(value) => value.map(|value| &value.fType), set(value) => sb::SkSVGFillRule { fType: value }],
+            clip_rule?: FillRule [get(value) => value.map(|value| &value.fType), set(value) => &sb::SkSVGFillRule { fType: value }],
+            color_interpolation?: ColorSpace [get(value) => value, set(value) => &value],
+            color_interpolation_filters?: ColorSpace [get(value) => value, set(value) => &value],
+            color?: Color [get(value) => value.map(Color::from_native_ref), set(value) => value.native()],
+            fill_rule?: FillRule [get(value) => value.map(|value| &value.fType), set(value) => &sb::SkSVGFillRule { fType: value }],
             fill?: Paint [get(value) => value.map(Paint::from_native_ref), set(value) => value.native()],
-            *fill_opacity?: scalar [get(value) => value, set(value) => value],
-            font_family?: FontFamily [get(value) => value.map(FontFamily::from_native_ref), set(value) => value.into_native()],
-            font_size?: FontSize [get(value) => value.map(FontSize::from_native_ref), set(value) => value.into_native()],
-            font_style?: FontStyle [get(value) => value.map(|value| &value.fType), set(value) => sb::SkSVGFontStyle { fType: value }],
-            font_weight?: FontWeight [get(value) => value.map(|value| &value.fType), set(value) => sb::SkSVGFontWeight { fType: value }],
+            fill_opacity?: scalar [get(value) => value, set(value) => &value],
+            font_family?: FontFamily [get(value) => value.map(FontFamily::from_native_ref), set(value) => value.native()],
+            font_size?: FontSize [get(value) => value.map(FontSize::from_native_ref), set(value) => value.native()],
+            font_style?: FontStyle [get(value) => value.map(|value| &value.fType), set(value) => &sb::SkSVGFontStyle { fType: value }],
+            font_weight?: FontWeight [get(value) => value.map(|value| &value.fType), set(value) => &sb::SkSVGFontWeight { fType: value }],
             stroke?: Paint [get(value) => value.map(Paint::from_native_ref), set(value) => value.native()],
-            stroke_line_cap?: LineCap [get(value) => value, set(value) => value],
-            stroke_line_join?: LineJoin [get(value) => value.map(|value| &value.fType), set(value) => sb::SkSVGLineJoin { fType: value }],
-            *stroke_miter_limit?: scalar [get(value) => value, set(value) => value],
-            *stroke_opacity?: scalar [get(value) => value, set(value) => value],
-            stroke_width?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()],
-            text_anchor?: TextAnchor [get(value) => value.map(|value| &value.fType), set(value) => sb::SkSVGTextAnchor { fType: value }],
-            visibility?: Visibility [get(value) => value.map(|value| &value.fType), set(value) => sb::SkSVGVisibility { fType: value }],
+            stroke_line_cap?: LineCap [get(value) => value, set(value) => &value],
+            stroke_line_join?: LineJoin [get(value) => value.map(|value| &value.fType), set(value) => &sb::SkSVGLineJoin { fType: value }],
+            stroke_miter_limit?: scalar [get(value) => value, set(value) => &value],
+            stroke_opacity?: scalar [get(value) => value, set(value) => &value],
+            stroke_width?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()],
+            text_anchor?: TextAnchor [get(value) => value.map(|value| &value.fType), set(value) => &sb::SkSVGTextAnchor { fType: value }],
+            visibility?: Visibility [get(value) => value.map(|value| &value.fType), set(value) => &sb::SkSVGVisibility { fType: value }],
 
             // not inherited
             clip_path?: IriFunc [get(value) => value.map(IriFunc::from_native_ref), set(value) => value.native()],
-            display?: Display [get(value) => value, set(value) => value],
+            display?: Display [get(value) => value, set(value) => &value],
             mask?: IriFunc [get(value) => value.map(IriFunc::from_native_ref), set(value) => value.native()],
             filter?: IriFunc [get(value) => value.map(IriFunc::from_native_ref), set(value) => value.native()],
-            *opacity?: scalar [get(value) => value, set(value) => value],
+            opacity?: scalar [get(value) => value, set(value) => &value],
             stop_color?: Fill [get(value) => value.map(Fill::from_native_ref), set(value) => value.native()],
-            *stop_opacity?: scalar [get(value) => value, set(value) => value],
+            stop_opacity?: scalar [get(value) => value, set(value) => &value],
             flood_color?: Fill [get(value) => value.map(Fill::from_native_ref), set(value) => value.native()],
-            *flood_opacity?: scalar [get(value) => value, set(value) => value],
+            flood_opacity?: scalar [get(value) => value, set(value) => &value],
             lighting_color?: Fill [get(value) => value.map(Fill::from_native_ref), set(value) => value.native()]
         }
     }

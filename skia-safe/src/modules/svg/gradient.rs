@@ -19,10 +19,10 @@ impl DebugAttributes for Gradient {
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
         self.as_base()._dbg(
             builder
-                .field("href", self.href())
-                .field("gradient_transform", self.gradient_transform())
-                .field("spread_method", self.spread_method())
-                .field("gradient_units", self.gradient_units()),
+                .field("href", &self.href())
+                .field("gradient_transform", &self.gradient_transform())
+                .field("spread_method", &self.spread_method())
+                .field("gradient_units", &self.gradient_units()),
         );
     }
 }
@@ -30,10 +30,10 @@ impl DebugAttributes for Gradient {
 impl Gradient {
     skia_svg_macros::attrs! {
         SkSVGGradient => {
-            href: Iri [get(value) => Iri::from_native_ref(value), set(value) => value.into_native()],
-            gradient_transform: Matrix [get(value) => Matrix::from_native_ref(value), set(value) => value.into_native()],
-            spread_method: SpreadMethod [get(value) => &value.fType, set(value) => sb::SkSVGSpreadMethod { fType: value }],
-            gradient_units: BoundingBoxUnits [get(value) => &value.fType, set(value) => sb::SkSVGObjectBoundingBoxUnits { fType: value }]
+            href: Iri [get(value) => Iri::from_native_ref(value), set(value) => value.native()],
+            gradient_transform: Matrix [get(value) => Matrix::from_native_ref(value), set(value) => value.native()],
+            spread_method: SpreadMethod [get(value) => &value.fType, set(value) => &sb::SkSVGSpreadMethod { fType: value }],
+            gradient_units: BoundingBoxUnits [get(value) => &value.fType, set(value) => &sb::SkSVGObjectBoundingBoxUnits { fType: value }]
         }
     }
 }

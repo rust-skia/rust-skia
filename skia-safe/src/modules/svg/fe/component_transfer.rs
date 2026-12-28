@@ -8,7 +8,7 @@ variant_name!(FuncKind::Identity);
 pub type Func = RCHandle<sb::SkSVGFeFunc>;
 
 impl NodeSubtype for sb::SkSVGFeFunc {
-    type Base = sb::SkSVGFe;
+    type Base = sb::SkSVGContainer;
 }
 
 impl DebugAttributes for Func {
@@ -23,7 +23,7 @@ impl DebugAttributes for Func {
                 .field("offset", &self.offset())
                 .field("slope", &self.slope())
                 .field("table_values", &self.table_values())
-                .field("kind", self.kind()),
+                .field("kind", &self.kind()),
         );
     }
 }
@@ -45,12 +45,14 @@ impl Func {
         Self::from_ptr(unsafe { sb::C_SkSVGFeFunc_MakeFuncB() }).unwrap()
     }
 
-    pub fn table_values(&self) -> &[scalar] {
+    /// Returns a copy of the `tableValues` attribute.
+    pub fn table_values(&self) -> Vec<scalar> {
         unsafe {
             safer::from_raw_parts(
                 sb::C_SkSVGFeFunc_getTableValues(self.native()),
                 sb::C_SkSVGFeFunc_getTableValuesCount(self.native()),
             )
+            .to_vec()
         }
     }
 
@@ -58,12 +60,12 @@ impl Func {
 
     skia_svg_macros::attrs! {
         SkSVGFeFunc => {
-            *amplitude: scalar [get(value) => value, set(value) => value],
-            *exponent: scalar [get(value) => value, set(value) => value],
-            *intercept: scalar [get(value) => value, set(value) => value],
-            *offset: scalar [get(value) => value, set(value) => value],
-            *slope: scalar [get(value) => value, set(value) => value],
-            "type" as kind: FuncKind [get(value) => value, set(value) => value]
+            amplitude: scalar [get(value) => value, set(value) => &value],
+            exponent: scalar [get(value) => value, set(value) => &value],
+            intercept: scalar [get(value) => value, set(value) => &value],
+            offset: scalar [get(value) => value, set(value) => &value],
+            slope: scalar [get(value) => value, set(value) => &value],
+            "type" as kind: FuncKind [get(value) => value, set(value) => &value]
         }
     }
 }

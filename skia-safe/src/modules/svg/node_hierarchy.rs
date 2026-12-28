@@ -1,8 +1,6 @@
 use crate::prelude::*;
-use std::{
-    fmt::{Debug, DebugStruct, Formatter, Result},
-    ops::{Deref, DerefMut},
-};
+use std::fmt::{Debug, DebugStruct, Formatter, Result};
+use std::ops::Deref;
 
 use super::{Node, TypedNode};
 
@@ -17,12 +15,13 @@ impl<T: NodeSubtype> NativeRefCountedBase for T {
 }
 
 impl<T: NativeRefCounted + NodeSubtype> RCHandle<T> {
+    /// Returns this handle as one of its supertype.
+    ///
+    /// There is no mutable variant, because it would allow to replace the handle with one of a node
+    /// that has the supertype but not the type `T`.
     pub fn as_base(&self) -> &RCHandle<T::Base> {
+        // `svg.cpp` checks at compile time that these are base classes in C++, too.
         unsafe { transmute_ref(self) }
-    }
-
-    pub fn as_base_mut(&mut self) -> &mut RCHandle<T::Base> {
-        unsafe { transmute_ref_mut(self) }
     }
 
     /// All concrete node types can be converted to the supertype [`Node`].
@@ -41,15 +40,6 @@ impl<T: NativeRefCounted + NodeSubtype> Deref for RCHandle<T> {
 
     fn deref(&self) -> &Self::Target {
         self.as_base()
-    }
-}
-
-/// This implementation of [`DerefMut`] causes subsequent UB when the containing
-/// [`RCHandle`] gets overwritten by a base type that does not match the actual
-/// underlying type.
-impl<T: NativeRefCounted + NodeSubtype> DerefMut for RCHandle<T> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.as_base_mut()
     }
 }
 
@@ -84,13 +74,13 @@ mod tests {
 
     #[test]
     fn subtype_can_set_supertype_attributes() {
-        let mut circle = Circle::default();
+        let circle = Circle::default();
         circle.set_opacity(0.1);
     }
 
     #[test]
     fn supertype_can_be_retrieved_and_contains_the_same_attributes() {
-        let mut circle = Circle::default();
+        let circle = Circle::default();
         circle.set_opacity(0.1);
         let base: &Shape = circle.as_base();
         assert_eq!(base.opacity(), Some(0.1));
@@ -98,8 +88,8 @@ mod tests {
 
     #[test]
     fn supertype_can_be_modified_and_affects_subtype() {
-        let mut circle = Circle::default();
-        let base: &mut Shape = circle.as_base_mut();
+        let circle = Circle::default();
+        let base: &Shape = circle.as_base();
         base.set_opacity(0.1);
         assert_eq!(circle.opacity(), Some(0.1));
     }

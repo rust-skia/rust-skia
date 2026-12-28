@@ -15,14 +15,14 @@ impl DebugAttributes for ClipPath {
 
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
         self.as_base()
-            ._dbg(builder.field("clip_path_units", self.clip_path_units()));
+            ._dbg(builder.field("clip_path_units", &self.clip_path_units()));
     }
 }
 
 impl ClipPath {
     skia_svg_macros::attrs! {
         SkSVGClipPath => {
-            clip_path_units: BoundingBoxUnits [get(value) => &value.fType, set(value) => sb::SkSVGObjectBoundingBoxUnits { fType: value }]
+            clip_path_units: BoundingBoxUnits [get(value) => &value.fType, set(value) => &sb::SkSVGObjectBoundingBoxUnits { fType: value }]
         }
     }
 }

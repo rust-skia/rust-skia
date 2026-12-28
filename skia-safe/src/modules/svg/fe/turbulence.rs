@@ -38,10 +38,10 @@ impl DebugAttributes for Turbulence {
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
         self.as_base()._dbg(
             builder
-                .field("base_frequency", self.base_frequency())
+                .field("base_frequency", &self.base_frequency())
                 .field("num_octaves", &self.num_octaves())
                 .field("seed", &self.seed())
-                .field("turbulence_type", self.turbulence_type()),
+                .field("turbulence_type", &self.turbulence_type()),
         );
     }
 }
@@ -49,10 +49,10 @@ impl DebugAttributes for Turbulence {
 impl Turbulence {
     skia_svg_macros::attrs! {
         SkSVGFeTurbulence => {
-            base_frequency: TurbulenceBaseFrequency [get(value) => TurbulenceBaseFrequency::from_native_ref(value), set(value) => value.into_native()],
-            *num_octaves: i32 [get(value) => value, set(value) => value],
-            *seed: scalar [get(value) => value, set(value) => value],
-            turbulence_type: TurbulenceType [get(value) => &value.fType, set(value) => sb::SkSVGFeTurbulenceType { fType: value }]
+            base_frequency: TurbulenceBaseFrequency [get(value) => TurbulenceBaseFrequency::from_native_ref(value), set(value) => value.native()],
+            num_octaves: i32 [get(value) => value, set(value) => &value],
+            seed: scalar [get(value) => value, set(value) => &value],
+            turbulence_type: TurbulenceType [get(value) => &value.fType, set(value) => &sb::SkSVGFeTurbulenceType { fType: value }]
         }
     }
 }

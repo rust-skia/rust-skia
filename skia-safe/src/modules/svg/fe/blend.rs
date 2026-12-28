@@ -19,8 +19,8 @@ impl DebugAttributes for Blend {
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
         self.as_base()._dbg(
             builder
-                .field("input2", self.input2())
-                .field("mode", self.mode()),
+                .field("input2", &self.input2())
+                .field("mode", &self.mode()),
         );
     }
 }
@@ -28,8 +28,8 @@ impl DebugAttributes for Blend {
 impl Blend {
     skia_svg_macros::attrs! {
         SkSVGFeBlend => {
-            "in2" as input2: Input [get(value) => Input::from_native_ref(value), set(value) => value.into_native()],
-            mode: BlendMode [get(value) => value, set(value) => value]
+            "in2" as input2: Input [get(value) => Input::from_native_ref(value), set(value) => value.native()],
+            mode: BlendMode [get(value) => value, set(value) => &value]
         }
     }
 }

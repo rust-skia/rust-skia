@@ -34,14 +34,14 @@ impl DebugAttributes for GaussianBlur {
 
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
         self.as_base()
-            ._dbg(builder.field("std_deviation", self.std_deviation()));
+            ._dbg(builder.field("std_deviation", &self.std_deviation()));
     }
 }
 
 impl GaussianBlur {
     skia_svg_macros::attrs! {
         SkSVGFeGaussianBlur => {
-            std_deviation: StdDeviation [get(value) => StdDeviation::from_native_ref(value), set(value) => value.into_native()]
+            std_deviation: StdDeviation [get(value) => StdDeviation::from_native_ref(value), set(value) => value.native()]
         }
     }
 }

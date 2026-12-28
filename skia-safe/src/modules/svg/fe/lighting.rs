@@ -46,8 +46,8 @@ impl DebugAttributes for Lighting {
 impl Lighting {
     skia_svg_macros::attrs! {
         SkSVGFeLighting => {
-            *surface_scale: scalar [get(value) => value, set(value) => value],
-            *kernel_unit_length?: KernelUnitLength [get(value) => value.map(KernelUnitLength::from_native_c), set(value) => value.into_native()]
+            surface_scale: scalar [get(value) => value, set(value) => &value],
+            kernel_unit_length?: KernelUnitLength [get(value) => value.map(KernelUnitLength::from_native_ref), set(value) => value.native()]
         }
     }
 }
@@ -75,8 +75,8 @@ impl DebugAttributes for Specular {
 impl Specular {
     skia_svg_macros::attrs! {
         SkSVGFeSpecularLighting => {
-            *specular_constant: scalar [get(value) => value, set(value) => value],
-            *specular_exponent: scalar [get(value) => value, set(value) => value]
+            specular_constant: scalar [get(value) => value, set(value) => &value],
+            specular_exponent: scalar [get(value) => value, set(value) => &value]
         }
     }
 }
@@ -101,7 +101,7 @@ impl DebugAttributes for Diffuse {
 impl Diffuse {
     skia_svg_macros::attrs! {
         SkSVGFeDiffuseLighting => {
-            *diffuse_constant: scalar [get(value) => value, set(value) => value]
+            diffuse_constant: scalar [get(value) => value, set(value) => &value]
         }
     }
 }

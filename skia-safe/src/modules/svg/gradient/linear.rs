@@ -30,10 +30,10 @@ impl DebugAttributes for Linear {
 impl Linear {
     skia_svg_macros::attrs! {
         SkSVGLinearGradient => {
-            x1: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            y1: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            x2: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            y2: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()]
+            x1: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            y1: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            x2: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            y2: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()]
         }
     }
 }

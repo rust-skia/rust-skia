@@ -21,10 +21,10 @@ impl DebugAttributes for DisplacementMap {
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
         self.as_base()._dbg(
             builder
-                .field("input2", self.input2())
-                .field("x_channel_selector", self.x_channel_selector())
-                .field("y_channel_selector", self.y_channel_selector())
-                .field("scale", self.scale()),
+                .field("input2", &self.input2())
+                .field("x_channel_selector", &self.x_channel_selector())
+                .field("y_channel_selector", &self.y_channel_selector())
+                .field("scale", &self.scale()),
         );
     }
 }
@@ -32,10 +32,10 @@ impl DebugAttributes for DisplacementMap {
 impl DisplacementMap {
     skia_svg_macros::attrs! {
         SkSVGFeDisplacementMap => {
-            "in2" as input2: Input [get(value) => Input::from_native_ref(value), set(value) => value.into_native()],
-            x_channel_selector: ChannelSelector [get(value) => value, set(value) => value],
-            y_channel_selector: ChannelSelector [get(value) => value, set(value) => value],
-            scale: scalar [get(value) => value, set(value) => value]
+            "in2" as input2: Input [get(value) => Input::from_native_ref(value), set(value) => value.native()],
+            x_channel_selector: ChannelSelector [get(value) => value, set(value) => &value],
+            y_channel_selector: ChannelSelector [get(value) => value, set(value) => &value],
+            scale: scalar [get(value) => value, set(value) => &value]
         }
     }
 }

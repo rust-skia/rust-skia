@@ -14,14 +14,14 @@ impl DebugAttributes for MergeNode {
     const NAME: &'static str = "FeMergeNode";
 
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
-        self.as_base()._dbg(builder.field("input", self.input()));
+        self.as_base()._dbg(builder.field("input", &self.input()));
     }
 }
 
 impl MergeNode {
     skia_svg_macros::attrs! {
         SkSVGFeMergeNode => {
-            "in" as input: Input [get(value) => Input::from_native_ref(value), set(value) => value.into_native()]
+            "in" as input: Input [get(value) => Input::from_native_ref(value), set(value) => value.native()]
         }
     }
 }

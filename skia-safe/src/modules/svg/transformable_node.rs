@@ -13,16 +13,22 @@ impl DebugAttributes for TransformableNode {
 
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
         self.as_base()
-            ._dbg(builder.field("transform", self.transform()));
+            ._dbg(builder.field("transform", &self.transform()));
     }
 }
 
 impl TransformableNode {
-    pub fn set_transform(&mut self, transform: &Matrix) {
-        unsafe { sb::C_SkSVGTransformableNode_setTransform(self.native_mut(), transform.native()) }
+    /// Sets the `transform` attribute.
+    ///
+    /// The change is visible through all handles to this node.
+    pub fn set_transform(&self, transform: &Matrix) {
+        unsafe {
+            sb::C_SkSVGTransformableNode_setTransform(self.native_mut_force(), transform.native())
+        }
     }
 
-    pub fn transform(&self) -> &Matrix {
-        Matrix::from_native_ref(&self.native().fTransform)
+    /// Returns a copy of the `transform` attribute.
+    pub fn transform(&self) -> Matrix {
+        *Matrix::from_native_ref(&self.native().fTransform)
     }
 }

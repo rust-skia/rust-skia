@@ -14,8 +14,8 @@ impl DebugAttributes for Filter {
                 .field("y", &self.y())
                 .field("width", &self.width())
                 .field("height", &self.height())
-                .field("filter_units", self.filter_units())
-                .field("primitive_units", self.primitive_units()),
+                .field("filter_units", &self.filter_units())
+                .field("primitive_units", &self.primitive_units()),
         );
     }
 }
@@ -32,12 +32,12 @@ impl Filter {
 
     skia_svg_macros::attrs! {
         SkSVGFilter => {
-            x: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            y: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            width: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            height: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            filter_units: BoundingBoxUnits [get(value) => &value.fType, set(value) => sb::SkSVGObjectBoundingBoxUnits { fType: value }],
-            primitive_units: BoundingBoxUnits [get(value) => &value.fType, set(value) => sb::SkSVGObjectBoundingBoxUnits { fType: value }]
+            x: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            y: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            width: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            height: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            filter_units: BoundingBoxUnits [get(value) => &value.fType, set(value) => &sb::SkSVGObjectBoundingBoxUnits { fType: value }],
+            primitive_units: BoundingBoxUnits [get(value) => &value.fType, set(value) => &sb::SkSVGObjectBoundingBoxUnits { fType: value }]
         }
     }
 }

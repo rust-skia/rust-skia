@@ -29,8 +29,8 @@ impl DebugAttributes for DistantLight {
 impl DistantLight {
     skia_svg_macros::attrs! {
         SkSVGFeDistantLight => {
-            *azimuth: scalar [get(value) => value, set(value) => value],
-            *elevation: scalar [get(value) => value, set(value) => value]
+            azimuth: scalar [get(value) => value, set(value) => &value],
+            elevation: scalar [get(value) => value, set(value) => &value]
         }
     }
 }
@@ -59,9 +59,9 @@ impl DebugAttributes for PointLight {
 impl PointLight {
     skia_svg_macros::attrs! {
         SkSVGFePointLight => {
-            *x: scalar [get(value) => value, set(value) => value],
-            *y: scalar [get(value) => value, set(value) => value],
-            *z: scalar [get(value) => value, set(value) => value]
+            x: scalar [get(value) => value, set(value) => &value],
+            y: scalar [get(value) => value, set(value) => &value],
+            z: scalar [get(value) => value, set(value) => &value]
         }
     }
 }
@@ -95,14 +95,14 @@ impl DebugAttributes for SpotLight {
 impl SpotLight {
     skia_svg_macros::attrs! {
         SkSVGFeSpotLight => {
-            *x: scalar [get(value) => value, set(value) => value],
-            *y: scalar [get(value) => value, set(value) => value],
-            *z: scalar [get(value) => value, set(value) => value],
-            *points_at_x: scalar [get(value) => value, set(value) => value],
-            *points_at_y: scalar [get(value) => value, set(value) => value],
-            *points_at_z: scalar [get(value) => value, set(value) => value],
-            *specular_exponent: scalar [get(value) => value, set(value) => value],
-            *limiting_cone_angle?: scalar [get(value) => value, set(value) => value]
+            x: scalar [get(value) => value, set(value) => &value],
+            y: scalar [get(value) => value, set(value) => &value],
+            z: scalar [get(value) => value, set(value) => &value],
+            points_at_x: scalar [get(value) => value, set(value) => &value],
+            points_at_y: scalar [get(value) => value, set(value) => &value],
+            points_at_z: scalar [get(value) => value, set(value) => &value],
+            specular_exponent: scalar [get(value) => value, set(value) => &value],
+            limiting_cone_angle?: scalar [get(value) => value, set(value) => &value]
         }
     }
 }
