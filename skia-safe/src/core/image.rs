@@ -317,7 +317,7 @@ impl AsyncReadResult {
 
 /// Moves `callback` to the heap and returns the C callback and context that Skia's
 /// `ReadPixelsCallback` adapter invokes it with.
-pub(crate) fn read_pixels_callback<F: FnOnce(Option<AsyncReadResult>) + 'static>(
+pub(crate) fn read_pixels_callback<F: FnOnce(Option<AsyncReadResult>) + Send + 'static>(
     callback: F,
 ) -> (sb::C_ReadPixelsCallback, *mut c_void) {
     unsafe extern "C" fn call<F: FnOnce(Option<AsyncReadResult>)>(

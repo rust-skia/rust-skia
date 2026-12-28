@@ -739,7 +739,8 @@ impl Surface {
     ///
     /// `callback` is called exactly once: before this function returns, from
     /// [`crate::gpu::DirectContext::check_async_work_completion()`], or when the context is
-    /// dropped. A panic in `callback` aborts the process.
+    /// dropped. A panic in `callback` aborts the process. `callback` must be [`Send`] because a
+    /// GPU-backed [`Image`] can drop the context on another thread.
     ///
     /// - `info` info of the requested pixels
     /// - `src_rect` subrectangle of surface to read
@@ -753,7 +754,7 @@ impl Surface {
         src_rect: impl AsRef<IRect>,
         rescale_gamma: RescaleGamma,
         rescale_mode: RescaleMode,
-        callback: impl FnOnce(Option<AsyncReadResult>) + 'static,
+        callback: impl FnOnce(Option<AsyncReadResult>) + Send + 'static,
     ) {
         let src_rect = src_rect.as_ref();
         let (callback, context) = read_pixels_callback(callback);
@@ -789,8 +790,9 @@ impl Surface {
     ///
     /// `callback` is called exactly once: before this function returns, from
     /// [`crate::gpu::DirectContext::check_async_work_completion()`], or when the context is
-    /// dropped. A panic in `callback` aborts the process. Raster and Graphite surfaces do not
-    /// support this read and call back with `None`.
+    /// dropped. A panic in `callback` aborts the process. `callback` must be [`Send`] because a
+    /// GPU-backed [`Image`] can drop the context on another thread. Raster and Graphite surfaces do
+    /// not support this read and call back with `None`.
     ///
     /// - `yuv_color_space` The transformation from RGB to YUV. Applied to the resized image
     ///   after it is converted to `dst_color_space`.
@@ -810,7 +812,7 @@ impl Surface {
         dst_size: impl Into<ISize>,
         rescale_gamma: RescaleGamma,
         rescale_mode: RescaleMode,
-        callback: impl FnOnce(Option<AsyncReadResult>) + 'static,
+        callback: impl FnOnce(Option<AsyncReadResult>) + Send + 'static,
     ) {
         let dst_color_space = dst_color_space.into();
         let src_rect = src_rect.as_ref();
@@ -843,7 +845,7 @@ impl Surface {
         dst_size: impl Into<ISize>,
         rescale_gamma: RescaleGamma,
         rescale_mode: RescaleMode,
-        callback: impl FnOnce(Option<AsyncReadResult>) + 'static,
+        callback: impl FnOnce(Option<AsyncReadResult>) + Send + 'static,
     ) {
         let dst_color_space = dst_color_space.into();
         let src_rect = src_rect.as_ref();
@@ -1071,7 +1073,7 @@ forward_to_surface! {
         src_rect: impl AsRef<IRect>,
         rescale_gamma: RescaleGamma,
         rescale_mode: RescaleMode,
-        callback: impl FnOnce(Option<AsyncReadResult>) + 'static
+        callback: impl FnOnce(Option<AsyncReadResult>) + Send + 'static
     );
     fn write_pixels_from_pixmap(&mut Self, src: &Pixmap, dst: impl Into<IPoint>);
     fn write_pixels_from_bitmap(&mut Self, bitmap: &Bitmap, dst: impl Into<IPoint>);
@@ -1123,12 +1125,12 @@ mod tests {
     #[test]
     fn async_rescale_and_read_pixels_hands_the_result_to_the_callback() {
         use crate::{AlphaType, Color, ColorType};
-        use std::{cell::RefCell, rc::Rc};
+        use std::sync::{Arc, Mutex};
 
         let mut surface = surfaces::raster_n32_premul((4, 4)).unwrap();
         surface.canvas().clear(Color::RED);
         let info = ImageInfo::new((2, 2), ColorType::RGBA8888, AlphaType::Premul, None);
-        let read = Rc::new(RefCell::new(None));
+        let read = Arc::new(Mutex::new(None));
 
         surface.async_rescale_and_read_pixels(
             &info,
@@ -1138,7 +1140,7 @@ mod tests {
             {
                 let read = read.clone();
                 move |result| {
-                    *read.borrow_mut() = result.map(|result| {
+                    *read.lock().unwrap() = result.map(|result| {
                         let pixel = unsafe { *(result.data(0) as *const [u8; 4]) };
                         (result.count(), pixel)
                     })
@@ -1146,16 +1148,16 @@ mod tests {
             },
         );
 
-        assert_eq!(*read.borrow(), Some((1, [255, 0, 0, 255])));
-        assert_eq!(Rc::strong_count(&read), 1);
+        assert_eq!(*read.lock().unwrap(), Some((1, [255, 0, 0, 255])));
+        assert_eq!(Arc::strong_count(&read), 1);
     }
 
     #[test]
     fn async_rescale_and_read_pixels_yuv420_fails_on_raster_surface() {
-        use std::{cell::RefCell, rc::Rc};
+        use std::sync::{Arc, Mutex};
 
         let mut surface = surfaces::raster_n32_premul((16, 16)).unwrap();
-        let results = Rc::new(RefCell::new(Vec::new()));
+        let results = Arc::new(Mutex::new(Vec::new()));
 
         surface.async_rescale_and_read_pixels_yuv420(
             YUVColorSpace::Rec709_Limited,
@@ -1166,12 +1168,12 @@ mod tests {
             RescaleMode::RepeatedCubic,
             {
                 let results = results.clone();
-                move |result| results.borrow_mut().push(result.is_some())
+                move |result| results.lock().unwrap().push(result.is_some())
             },
         );
 
-        assert_eq!(*results.borrow(), [false]);
-        assert_eq!(Rc::strong_count(&results), 1);
+        assert_eq!(*results.lock().unwrap(), [false]);
+        assert_eq!(Arc::strong_count(&results), 1);
     }
 
     #[test]
