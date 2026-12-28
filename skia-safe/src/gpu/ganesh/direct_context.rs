@@ -448,7 +448,8 @@ impl DirectContext {
     /// Returns [`Ok`] with the [`SemaphoresSubmitted`] value of the flush, or [`Err`] with a
     /// [`FlushError`] if the flush failed.
     ///
-    /// - `surface` the GPU backed surface to be flushed. Has no effect on a CPU-backed surface
+    /// - `surface` the GPU backed surface to be flushed. Has no effect on a CPU-backed surface, and
+    ///   fails for a surface of another context
     /// - `access` type of access the call will do on the backend object after flush
     /// - `info` flush options
     pub fn flush_surface_with_access(
@@ -457,6 +458,7 @@ impl DirectContext {
         access: surfaces::BackendSurfaceAccess,
         info: &FlushInfo,
     ) -> Result<SemaphoresSubmitted, FlushError> {
+        self.check_surface(surface)?;
         flush_result(FlushResult::construct(|result| unsafe {
             sb::C_GrDirectContext_flushSurfaceWithAccess(
                 self.native_mut(),
@@ -485,7 +487,8 @@ impl DirectContext {
     /// Returns [`Ok`] with the [`SemaphoresSubmitted`] value of the flush, or [`Err`] with a
     /// [`FlushError`] if the flush failed.
     ///
-    /// - `surface` the GPU backed surface to be flushed. Has no effect on a CPU-backed surface
+    /// - `surface` the GPU backed surface to be flushed. Has no effect on a CPU-backed surface, and
+    ///   fails for a surface of another context
     /// - `info` flush options
     /// - `new_state` optional state change request after flush
     pub fn flush_surface_with_texture_state(
@@ -494,6 +497,7 @@ impl DirectContext {
         info: &FlushInfo,
         new_state: Option<&MutableTextureState>,
     ) -> Result<SemaphoresSubmitted, FlushError> {
+        self.check_surface(surface)?;
         flush_result(FlushResult::construct(|result| unsafe {
             sb::C_GrDirectContext_flushSurfaceWithTextureState(
                 self.native_mut(),
@@ -538,6 +542,22 @@ impl DirectContext {
             Ok(semaphores) if submitted => Ok(semaphores),
             Ok(semaphores) => Err(FlushError {
                 submitted: semaphores,
+            }),
+        }
+    }
+
+    /// Returns an error if `surface` belongs to another context.
+    ///
+    /// Skia checks this only in debug builds. In release builds, the textures of one GPU device
+    /// would reach another one.
+    fn check_surface(&self, surface: &Surface) -> Result<(), FlushError> {
+        let Some(mut context) = surface.recording_context() else {
+            return Ok(());
+        };
+        match context.as_direct_context() {
+            Some(context) if ptr::eq(context.native(), self.native()) => Ok(()),
+            _ => Err(FlushError {
+                submitted: SemaphoresSubmitted::No,
             }),
         }
     }
