@@ -411,13 +411,11 @@ pub(crate) trait NativeSliceAccess<N: NativeDrop> {
 
 impl<N: NativeDrop> NativeSliceAccess<N> for [Handle<N>] {
     fn native(&self) -> &[N] {
-        let ptr = self.first().native_ptr_or_null();
-        unsafe { slice::from_raw_parts(ptr, self.len()) }
+        unsafe { slice::from_raw_parts(self.as_ptr().cast(), self.len()) }
     }
 
     fn native_mut(&mut self) -> &mut [N] {
-        let ptr = self.first_mut().native_ptr_or_null_mut();
-        unsafe { slice::from_raw_parts_mut(ptr, self.len()) }
+        unsafe { slice::from_raw_parts_mut(self.as_mut_ptr().cast(), self.len()) }
     }
 }
 

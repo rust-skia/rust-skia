@@ -831,6 +831,12 @@ mod textlayout {
     }
 }
 
+#[cfg(feature = "ganesh")]
+#[test]
+fn waiting_for_no_semaphores_does_nothing() {
+    surface(Color::RED).wait(&[], None);
+}
+
 fn surface(color: Color) -> Surface {
     let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
     surface.canvas().clear(color);
