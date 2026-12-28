@@ -218,7 +218,7 @@ pub mod pdf {
 
         pub fn set_child_vector(
             &mut self,
-            mut child_vector: Vec<StructureElementNode>,
+            mut child_vector: Vec<StructureElementNode<'a>>,
         ) -> &mut Self {
             // strategy is to move them out by setting them to nullptr (drop() will handle a nullptr on the rust side)
             unsafe {
@@ -231,7 +231,8 @@ pub mod pdf {
             self
         }
 
-        pub fn append_child(&mut self, node: StructureElementNode) -> &mut Self {
+        // `'a`, because the attributes of the child borrow their names, too.
+        pub fn append_child(&mut self, node: StructureElementNode<'a>) -> &mut Self {
             unsafe {
                 sb::C_SkPDF_StructElementNode_appendChild(self.native_mut(), node.0.as_ptr());
             }
