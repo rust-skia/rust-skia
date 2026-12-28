@@ -1,13 +1,10 @@
 #![allow(dead_code)]
-use std::{
-    cell::UnsafeCell,
-    fmt::Debug,
-    hash::{Hash, Hasher},
-    marker::PhantomData,
-    mem,
-    ops::{Deref, DerefMut, Index, IndexMut},
-    ptr, slice,
-};
+use std::cell::UnsafeCell;
+use std::fmt::Debug;
+use std::hash::{Hash, Hasher};
+use std::marker::PhantomData;
+use std::ops::{Index, IndexMut};
+use std::{mem, ptr, slice};
 
 use skia_bindings::{
     C_SkRefCntBase_ref, C_SkRefCntBase_unique, C_SkRefCntBase_unref, SkRefCnt, SkRefCntBase, sk_sp,
@@ -977,51 +974,6 @@ impl<E> AsPointerOrNullMut<E> for Option<Vec<E>> {
             Some(v) => v.as_mut_ptr(),
             None => ptr::null_mut(),
         }
-    }
-}
-
-// Wraps a handle so that the Rust's borrow checker assumes it represents
-// something that borrows something else.
-#[repr(transparent)]
-pub struct Borrows<'a, H>(H, PhantomData<&'a ()>);
-
-impl<H> Deref for Borrows<'_, H> {
-    type Target = H;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-// TODO: this is most likely unsafe because someone could replace the
-// value the reference is pointing to.
-impl<H> DerefMut for Borrows<'_, H> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
-
-impl<H> Borrows<'_, H> {
-    /// Notify that the borrowed dependency is not referred to anymore and return the handle.
-    /// # Safety
-    /// The borrowed dependency must be removed before calling `release()`.
-    pub unsafe fn release(self) -> H {
-        self.0
-    }
-}
-
-pub(crate) trait BorrowsFrom: Sized {
-    fn borrows<D: ?Sized>(self, _dep: &D) -> Borrows<Self>;
-}
-
-impl<T: Sized> BorrowsFrom for T {
-    fn borrows<D: ?Sized>(self, _dep: &D) -> Borrows<Self> {
-        Borrows(self, PhantomData)
-    }
-}
-
-impl<H> Borrows<'_, H> {
-    pub(crate) unsafe fn unchecked_new(h: H) -> Self {
-        Self(h, PhantomData)
     }
 }
 

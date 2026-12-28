@@ -2,6 +2,7 @@
 //! [`Paint`], and position. Only parts of [`Paint`] related to fonts and text rendering are used by
 //! a run.
 
+use std::marker::PhantomData;
 use std::{fmt, ptr, slice};
 
 use skia_bindings::{
@@ -573,7 +574,18 @@ unsafe fn zeroed_slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
     unsafe { safer::from_raw_parts_mut(ptr, len) }
 }
 
-pub type TextBlobIter<'a> = Borrows<'a, Handle<SkTextBlob_Iter>>;
+/// Iterates over the runs of a [`TextBlob`].
+pub struct TextBlobIter<'a> {
+    // Reads the runs of the text blob, but does not keep them alive.
+    iter: Handle<SkTextBlob_Iter>,
+    pd: PhantomData<&'a TextBlob>,
+}
+
+impl fmt::Debug for TextBlobIter<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextBlobIter").finish_non_exhaustive()
+    }
+}
 
 pub struct TextBlobRun<'a> {
     typeface: *mut SkTypeface,
@@ -595,10 +607,12 @@ impl TextBlobRun<'_> {
     }
 }
 
-impl<'a> Borrows<'a, Handle<SkTextBlob_Iter>> {
+impl<'a> TextBlobIter<'a> {
     pub fn new(text_blob: &'a TextBlob) -> Self {
-        Handle::from_native_c(unsafe { SkTextBlob_Iter::new(text_blob.native()) })
-            .borrows(text_blob)
+        Self {
+            iter: Handle::from_native_c(unsafe { SkTextBlob_Iter::new(text_blob.native()) }),
+            pd: PhantomData,
+        }
     }
 }
 
@@ -608,7 +622,7 @@ impl NativeDrop for SkTextBlob_Iter {
     }
 }
 
-impl<'a> Iterator for Borrows<'a, Handle<SkTextBlob_Iter>> {
+impl<'a> Iterator for TextBlobIter<'a> {
     type Item = TextBlobRun<'a>;
     fn next(&mut self) -> Option<Self::Item> {
         let mut run = SkTextBlob_Iter_Run {
@@ -617,7 +631,7 @@ impl<'a> Iterator for Borrows<'a, Handle<SkTextBlob_Iter>> {
             fGlyphIndices: ptr::null_mut(),
         };
         unsafe {
-            if self.native_mut().next(&mut run) {
+            if self.iter.native_mut().next(&mut run) {
                 let indices = if !run.fGlyphIndices.is_null() && run.fGlyphCount != 0 {
                     slice::from_raw_parts(run.fGlyphIndices, run.fGlyphCount.try_into().unwrap())
                 } else {

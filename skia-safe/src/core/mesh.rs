@@ -1,7 +1,7 @@
 //! Custom meshes: a [`MeshSpecification`] with SkSL vertex and fragment programs, and [`Mesh`]es
 //! that draw vertex (and index) buffers with it.
 
-use std::{fmt, ops::DerefMut, ptr};
+use std::{fmt, ptr};
 
 use skia_bindings::{
     self as sb, SkMesh, SkMesh_IndexBuffer, SkMesh_VertexBuffer, SkMeshSpecification,
@@ -633,7 +633,7 @@ impl Mesh {
             .collect();
         let children_ptr = children
             .first_mut()
-            .map(|c| c.deref_mut() as *mut _)
+            .map(|c| c as *mut _)
             .unwrap_or(ptr::null_mut());
         let (index_buffer, index_count, index_offset) = match indices {
             Some((buffer, count, offset)) => (buffer.into_ptr(), count, offset),

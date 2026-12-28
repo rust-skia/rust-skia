@@ -145,7 +145,7 @@ pub mod utils;
 extern crate bitflags;
 
 // Prelude re-exports
-pub use crate::prelude::{Borrows, ConditionallySend, Handle, RCHandle, RefHandle, Sendable};
+pub use crate::prelude::{ConditionallySend, Handle, RCHandle, RefHandle, Sendable};
 
 // All Sk* types are accessible via skia_safe::
 pub use crate::core::*;
