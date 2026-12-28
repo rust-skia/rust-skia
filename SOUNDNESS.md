@@ -39,9 +39,6 @@ for example, you have to drop all Graphite images before their context.
 **Panics in callbacks.** Skia calls Rust code in a few places, for example to read from a stream, to
 load a resource, or to filter a paint. A panic can't unwind through C++, so it ends the process.
 
-**Sending objects to other threads.** `wrap_send()` checks that the object itself isn't shared, but not
-the objects it refers to. It is `unsafe` for this reason.
-
 **The traits in `skia_safe::wrapper`.** They convert between the types of skia-safe and the pointers and
 values of `skia-bindings`. With a wrong pointer, every safe function of the wrapper is wrong, too.
 
@@ -147,8 +144,14 @@ version of `children()` returned invalid nodes.
 `Animation`, `ParagraphBuilder`, `PixelRef`, `Shaper`, and `TopLayerPixels` are neither `Send` nor `Sync`.
 In C++, the threads are up to you.
 
-- **Without it:** these types share objects without synchronization, such as font managers and caches.
-- **Cost:** create these objects on the thread that uses them, or see `wrap_send()`.
+Only a `Surface` in main memory can still be moved to another thread, with `wrap_send()` while it has no
+clones. For all other types, `wrap_send()` either changes nothing, because they are `Send` anyway, or it
+doesn't exist. The callbacks of the asynchronous reads of a `Surface` have to be `Send`.
+
+- **Without it:** these types share objects without synchronization, such as font managers and caches. An
+  object without clones can share them, too. Sending an SVG container whose child was still in use crashed.
+- **Cost:** create these objects on the thread that uses them. To move a GPU context together with all of
+  its surfaces, see [Multithreading](skia-safe/README.md#multithreading).
 
 ### A deferred image is created from a stream, not from a `Codec`
 
@@ -252,10 +255,21 @@ this only in debug builds, or not at all.
 - **Without it:** resources of one GPU device were used on another.
 - **Cost:** a comparison per call.
 
+### Too many clones end the process
+
+Skia counts the handles of an object with 32 bits and doesn't check for an overflow. In our fork, a clone
+aborts the process when there are 2³¹ handles, as `Arc` does.
+
+- **Without it:** safe code that called `mem::forget()` on enough clones freed an object that was in use.
+- **Cost:** a comparison per clone.
+
 ## How it is tested
 
 [`tests/memory_safety.rs`](skia-safe/tests/memory_safety.rs),
 [`tests/pixel_views.rs`](skia-safe/tests/pixel_views.rs), and
 [`tests/send_sync.rs`](skia-safe/tests/send_sync.rs) contain a test for most of the entries above. The
 first two also run under [Valgrind](https://valgrind.org) with `just test-valgrind`, which finds invalid
-reads that don't change a result. They don't cover code that needs a GPU.
+reads that don't change a result. [`tests/thread_safety.rs`](skia-safe/tests/thread_safety.rs) uses the
+types that are `Send` or `Sync` from two threads, and `just test-tsan` runs it under
+[ThreadSanitizer](https://clang.llvm.org/docs/ThreadSanitizer.html). None of them cover code that needs a
+GPU.

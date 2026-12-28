@@ -134,8 +134,8 @@ thread, this is also a data race.
   2. Call `surface->draw()` with the canvas of an `SkPictureRecorder`, and finish the picture.
   3. Release the snapshot, clear the surface to blue, and draw the picture.
 - **Possible fix:** draw an image that keeps its pixels, such as the one from `makeTemporaryImage()`.
-- **What we do:** `Surface::draw()` in Rust draws the result of `makeTemporaryImage()` for surfaces without
-  a GPU context. The test is `a_recorded_surface_draw_does_not_change_with_the_surface`.
+- **What we do:** `Surface::draw()` in Rust draws the result of `makeTemporaryImage()` for raster surfaces.
+  The test is `a_recorded_surface_draw_does_not_change_with_the_surface`.
 
 ## 7. `makeDeferredCanvas()` crashes for an invalid target
 
@@ -197,7 +197,7 @@ request for checks in release builds may fit better than one report each.
 | Graphite: an image of one context can be drawn on a surface of another context | Nothing, see [open issues](../SOUNDNESS.md#open-issues) |
 | Graphite: the texture of `InsertRecordingInfo::fTargetSurface` has to match the `TextureInfo` of the deferred canvas | The Rust functions that set it are `unsafe` |
 | Ganesh: a mesh with GPU buffers of one `GrDirectContext` can be drawn on a surface of another one | Nothing, see [open issues](../SOUNDNESS.md#open-issues) |
-| Reference counts can overflow after about 2³² references that are never released | A fork patch that ends the process, in the open [pull request 1412](https://github.com/rust-skia/rust-skia/pull/1412) |
+| Reference counts can overflow after about 2³² references that are never released | A fork patch that ends the process |
 
 ## Fixed in Skia
 
