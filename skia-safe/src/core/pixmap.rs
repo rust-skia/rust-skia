@@ -247,8 +247,10 @@ impl<'pixels> Pixmap<'pixels> {
     /// Returns false for [`ColorType::Unknown`].
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Pixmap_computeIsOpaque>
+    ///
+    /// Returns false if the pixel address is null.
     pub fn compute_is_opaque(&self) -> bool {
-        unsafe { self.native().computeIsOpaque() }
+        !self.addr().is_null() && unsafe { self.native().computeIsOpaque() }
     }
 
     /// Returns the pixel at (`p.x`, `p.y`) as an unpremultiplied color. Returns black with alpha if
@@ -381,7 +383,7 @@ impl<'pixels> Pixmap<'pixels> {
         dst_row_bytes: usize,
         src: impl Into<IPoint>,
     ) -> bool {
-        if !dst_info.valid_pixels(dst_row_bytes, pixels) {
+        if self.addr().is_null() || !dst_info.valid_pixels(dst_row_bytes, pixels) {
             return false;
         }
 
@@ -486,6 +488,9 @@ impl<'pixels> Pixmap<'pixels> {
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Pixmap_scalePixels>
     pub fn scale_pixels(&self, dst: &mut Pixmap, sampling: impl Into<SamplingOptions>) -> bool {
+        if self.addr().is_null() || dst.addr().is_null() {
+            return false;
+        }
         let sampling = sampling.into();
         unsafe { self.native().scalePixels(dst.native(), sampling.native()) }
     }

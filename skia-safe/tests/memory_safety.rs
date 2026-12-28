@@ -9,8 +9,9 @@ use std::mem::align_of;
 use skia_safe::yuva_info::{PlaneConfig, Subsampling};
 use skia_safe::yuva_pixmap_info::DataType;
 use skia_safe::{
-    Bitmap, Canvas, Color, Color4f, ImageInfo, NotWritable, Path, Pixmap, Point, ReadPixelsError,
-    Rect, Surface, YUVAInfo, YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, surfaces,
+    AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, ImageInfo, NotWritable, Path, Pixmap,
+    Point, ReadPixelsError, Rect, SamplingOptions, Surface, YUVAInfo, YUVAPixmapInfo, YUVAPixmaps,
+    YUVColorSpace, surfaces,
 };
 #[cfg(any(feature = "pdf", feature = "textlayout"))]
 use skia_safe::{Font, FontMgr, FontStyle};
@@ -55,6 +56,21 @@ fn copied_yuva_pixmaps_are_zeroed_between_the_rows() {
     for plane in copy.planes() {
         assert!(plane.bytes().unwrap().iter().all(|byte| *byte == 0));
     }
+}
+
+/// A bitmap has a size before it has pixels.
+#[test]
+fn a_pixmap_without_pixels_is_not_read() {
+    let mut bitmap = Bitmap::new();
+    assert!(bitmap.set_info(&pixel_info(), None));
+    let pixmap = bitmap.pixmap();
+    let mut bytes = [0u8; 4];
+
+    assert!(!pixmap.compute_is_opaque());
+    assert!(!pixmap.read_pixels(&pixel_info(), &mut bytes, 4, (0, 0)));
+    assert!(pixmap.extract_subset(pixmap.bounds()).is_none());
+    let mut dst = Pixmap::new(&pixel_info(), &mut bytes, 4).unwrap();
+    assert!(!pixmap.scale_pixels(&mut dst, SamplingOptions::default()));
 }
 
 /// An `Image` that shares the pixels can be drawn on another thread at the same time.
@@ -513,4 +529,8 @@ fn font() -> Font {
         .legacy_make_typeface(None, FontStyle::default())
         .unwrap();
     Font::from_typeface(typeface, 20.0)
+}
+
+fn pixel_info() -> ImageInfo {
+    ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Premul, None)
 }

@@ -1170,6 +1170,10 @@ impl Image {
         sampling: impl Into<SamplingOptions>,
         caching_hint: impl Into<Option<CachingHint>>,
     ) -> bool {
+        // Skia would write to a null address.
+        if dst.addr().is_null() {
+            return false;
+        }
         unsafe {
             self.native().scalePixels(
                 dst.native(),
