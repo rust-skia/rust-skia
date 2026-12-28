@@ -49,6 +49,8 @@ This project provides _up to date_ safe bindings that bridge idiomatic Rust with
 
 The skia-safe API documentation is available on [docs.rs](https://docs.rs/skia-safe).
 
+[SOUNDNESS.md](SOUNDNESS.md) lists the known ways to cause undefined behavior from safe code, and explains why some functions are harder to use than their C++ counterparts.
+
 ### Crate
 
 A prerelease crate is available from [crates.io](https://crates.io/crates/skia-safe). To get started, run

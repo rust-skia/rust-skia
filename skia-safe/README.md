@@ -8,6 +8,8 @@ For information about the supported build targets and how to run the examples, p
 
 Function level documentation, ported from the Skia C++ headers, is available for a large part of the API. To get started, take a look at the [Rust examples](https://github.com/rust-skia/rust-skia/tree/master/skia-org/src/) or the [Skia documentation](https://skia.org). 
 
+[SOUNDNESS.md](https://github.com/rust-skia/rust-skia/blob/master/SOUNDNESS.md) lists the known ways to cause undefined behavior from safe code, and explains why some functions are harder to use than their C++ counterparts.
+
 ## Bindings & Wrappers
 
 Skia-safe wraps most parts of the public Skia C++ APIs:
