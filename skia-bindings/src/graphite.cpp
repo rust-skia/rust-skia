@@ -146,33 +146,21 @@ extern "C" void C_Context_delete(skgpu::graphite::Context* self) {
 // behind a blocking call that copies one plane into the caller's buffer, which
 // is what a screenshot / golden-image path needs.
 namespace {
-struct SyncReadContext {
+
+// The result of a readback. The callback and the waiting function share it, because the callback
+// can also run after the function gave up waiting.
+struct SyncReadState {
     bool fCalled = false;
-    bool fSuccess = false;
-    void* fDst = nullptr;
-    size_t fDstRowBytes = 0;
-    size_t fMinRowBytes = 0;
-    int fHeight = 0;
+    std::unique_ptr<const SkImage::AsyncReadResult> fResult;
 };
 
 void sync_read_callback(
     SkImage::ReadPixelsContext context,
     std::unique_ptr<const SkImage::AsyncReadResult> result) {
-    auto* c = static_cast<SyncReadContext*>(context);
-    c->fCalled = true;
-    if (!result || result->count() != 1) {
-        c->fSuccess = false;
-        return;
-    }
-    const char* src = static_cast<const char*>(result->data(0));
-    size_t srcRowBytes = result->rowBytes(0);
-    size_t copyBytes = std::min(c->fMinRowBytes, c->fDstRowBytes);
-    for (int y = 0; y < c->fHeight; ++y) {
-        memcpy(static_cast<char*>(c->fDst) + static_cast<size_t>(y) * c->fDstRowBytes,
-               src + static_cast<size_t>(y) * srcRowBytes,
-               copyBytes);
-    }
-    c->fSuccess = true;
+    std::unique_ptr<std::shared_ptr<SyncReadState>> state(
+            static_cast<std::shared_ptr<SyncReadState>*>(context));
+    (*state)->fCalled = true;
+    (*state)->fResult = std::move(result);
 }
 }  // namespace
 
@@ -184,12 +172,7 @@ extern "C" bool C_Context_readPixels(
     size_t dstRowBytes,
     int srcX,
     int srcY) {
-    SyncReadContext ctx;
-    ctx.fDst = dstPixels;
-    ctx.fDstRowBytes = dstRowBytes;
-    ctx.fMinRowBytes = dstInfo->minRowBytes();
-    ctx.fHeight = dstInfo->height();
-
+    auto state = std::make_shared<SyncReadState>();
     SkIRect srcRect = SkIRect::MakeXYWH(srcX, srcY, dstInfo->width(), dstInfo->height());
     self->asyncRescaleAndReadPixels(
         surface,
@@ -198,7 +181,7 @@ extern "C" bool C_Context_readPixels(
         SkImage::RescaleGamma::kSrc,
         SkImage::RescaleMode::kNearest,
         &sync_read_callback,
-        &ctx);
+        new std::shared_ptr<SyncReadState>(state));
 
     // Force submission and block until the GPU work — and therefore the async
     // readback copy — has completed.
@@ -208,10 +191,23 @@ extern "C" bool C_Context_readPixels(
     // checkAsyncWorkCompletion() defensively until the callback fires. Bounded so
     // an unsupported / failed readback returns false instead of hanging.
     int guard = 0;
-    while (!ctx.fCalled && guard++ < 10000) {
+    while (!state->fCalled && guard++ < 10000) {
         self->checkAsyncWorkCompletion();
     }
-    return ctx.fSuccess;
+
+    const SkImage::AsyncReadResult* result = state->fResult.get();
+    if (!result || result->count() != 1) {
+        return false;
+    }
+    const char* src = static_cast<const char*>(result->data(0));
+    const size_t srcRowBytes = result->rowBytes(0);
+    const size_t copyBytes = dstInfo->minRowBytes();
+    for (int y = 0; y < dstInfo->height(); ++y) {
+        memcpy(static_cast<char*>(dstPixels) + static_cast<size_t>(y) * dstRowBytes,
+               src + static_cast<size_t>(y) * srcRowBytes,
+               copyBytes);
+    }
+    return true;
 }
 
 //
