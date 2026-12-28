@@ -152,7 +152,7 @@ pub fn binaries_jobs(workflow: &Workflow) -> Vec<Job> {
     features.extend(grida_canvas_binaries_features(workflow));
     features.extend(neovide_binaries_features(workflow));
     features.extend(slint_binaries_features(workflow));
-    features.extend(bricks_binaries_features(workflow));
+    features.extend(skottie_binaries_features(workflow));
 
     features.sort();
     features.dedup();
@@ -279,9 +279,7 @@ fn slint_binaries_features(workflow: &Workflow) -> Vec<Features> {
     }
 }
 
-/// Binaries for the BRICKS desktop host, which plays Lottie with Skottie on Windows, macOS, and
-/// Linux.
-fn bricks_binaries_features(workflow: &Workflow) -> Vec<Features> {
+fn skottie_binaries_features(workflow: &Workflow) -> Vec<Features> {
     match workflow.host_os {
         HostOS::Windows | HostOS::MacOS | HostOS::Linux => {
             vec!["gl,textlayout,svg,skottie".into()]
