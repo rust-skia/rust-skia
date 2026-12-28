@@ -178,9 +178,39 @@ fn a_text_blob_has_no_cluster_past_its_text() {
 
 #[cfg(feature = "jpeg")]
 mod codec {
-    use skia_safe::codec::Result;
+    use skia_safe::codec::{Options, Result};
     use skia_safe::yuva_pixmap_info::SupportedDataTypes;
-    use skia_safe::{Codec, Color, EncodedImageFormat, YUVAPixmapInfo, YUVAPixmaps, surfaces};
+    use skia_safe::{
+        Codec, Color, ColorType, EncodedImageFormat, IRect, YUVAPixmapInfo, YUVAPixmaps, surfaces,
+    };
+
+    #[test]
+    #[should_panic]
+    fn a_scanline_needs_a_whole_row() {
+        let mut codec = jpeg_codec();
+        let info = codec.info();
+        let row_bytes = info.min_row_bytes() - 1;
+        let mut decode = codec.start_scanline_decode(&info, None).unwrap();
+        decode.get_scanlines(&mut vec![0; row_bytes], 1, row_bytes);
+    }
+
+    /// A buffer has to hold only the subset, so Skia must not write more.
+    #[test]
+    fn a_scanline_of_a_subset_fits_into_its_row() {
+        let mut codec = jpeg_codec();
+        let info = codec.info().with_color_type(ColorType::RGBAF16);
+        let options = Options {
+            subset: Some(IRect::new(0, 0, 16, 64)),
+            ..Default::default()
+        };
+        let mut decode = codec.start_scanline_decode(&info, &options).unwrap();
+
+        const ROW_BYTES: usize = 16 * 8;
+        let mut rows = vec![7; 2 * ROW_BYTES];
+        assert_eq!(decode.get_scanlines(&mut rows, 1, ROW_BYTES), 1);
+        assert!(rows[..ROW_BYTES].iter().any(|byte| *byte != 7));
+        assert!(rows[ROW_BYTES..].iter().all(|byte| *byte == 7));
+    }
 
     #[test]
     fn planes_of_another_size_are_rejected() {
