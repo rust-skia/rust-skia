@@ -68,9 +68,9 @@ fn a_deferred_recording_replays_into_the_target_surface_with_translation_and_cli
 
     // Moved to (8, 8), the red area covers (8, 8)..(24, 24). The clip is in the deferred canvas's
     // coordinates and moves with it, so it keeps the area's left half, (8, 8)..(16, 24).
+    let info = unsafe { InsertRecordingInfo::new(&mut recording).target_surface(&mut target) };
     let status = context.insert_recording(
-        &InsertRecordingInfo::new(&mut recording)
-            .target_surface(&mut target)
+        &info
             .target_translation((8, 8))
             .target_clip(IRect::from_xywh(0, 0, 8, 16)),
     );

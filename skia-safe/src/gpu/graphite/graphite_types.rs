@@ -65,14 +65,16 @@ impl<'a> InsertRecordingInfo<'a> {
     /// [`target_surface_with_state`](Self::target_surface_with_state). The surface must be
     /// Graphite-backed, or the insert fails.
     ///
-    /// The texture of the surface must match the [`TextureInfo`](super::TextureInfo) that the
-    /// deferred canvas was made with. Skia checks this only in debug builds, so release builds
-    /// replay the draws into a mismatched texture.
-    ///
     /// A mipmapped deferred canvas has stricter rules: the surface must have the same dimensions,
     /// and the insert fails with any [translation](Self::target_translation) or
     /// [clip](Self::target_clip).
-    pub fn target_surface(self, surface: &'a mut Surface) -> Self {
+    ///
+    /// # Safety
+    ///
+    /// If the recording contains draws on a deferred canvas, the texture of `surface` must match the
+    /// [`TextureInfo`](super::TextureInfo) that the canvas was made with. Skia doesn't check that,
+    /// and would draw with pipelines that were made for another kind of texture.
+    pub unsafe fn target_surface(self, surface: &'a mut Surface) -> Self {
         unsafe { (*self.inner.as_ptr()).fTargetSurface = surface.native_mut() };
         self
     }
@@ -99,12 +101,16 @@ impl<'a> InsertRecordingInfo<'a> {
     /// The state is set only together with a surface, because Skia applies it to the target
     /// surface without checking that there is one. Only the Vulkan backend applies the state, and
     /// the other backends ignore it.
-    pub fn target_surface_with_state(
+    ///
+    /// # Safety
+    ///
+    /// The requirements of [`target_surface`](Self::target_surface) apply.
+    pub unsafe fn target_surface_with_state(
         self,
         surface: &'a mut Surface,
         state: &'a MutableTextureState,
     ) -> Self {
-        let this = self.target_surface(surface);
+        let this = unsafe { self.target_surface(surface) };
         // Skia only reads the state, but the field is declared as a mutable pointer.
         unsafe {
             (*this.inner.as_ptr()).fTargetTextureState =
