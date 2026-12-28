@@ -382,6 +382,9 @@ mod textlayout {
     assert_impl_all!(FontArguments: Send, Sync);
     assert_not_impl_any!(TypefaceFontStyleSet: Send, Sync);
     assert_not_impl_any!(TypefaceFontProvider: Send, Sync);
+    // Mutable access to the base handle would allow to swap in an object of another class.
+    assert_not_impl_any!(TypefaceFontStyleSet: std::ops::DerefMut);
+    assert_not_impl_any!(TypefaceFontProvider: std::ops::DerefMut);
     assert_not_impl_any!(FontFamilies: Send, Sync);
 }
 

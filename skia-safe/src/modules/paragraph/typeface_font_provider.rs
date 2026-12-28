@@ -1,15 +1,10 @@
-use crate::{
-    FontMgr, FontStyleSet, Typeface,
-    interop::{self, AsStr},
-    prelude::*,
-};
+use crate::interop::{self, AsStr};
+use crate::prelude::*;
+use crate::{FontMgr, FontStyle, FontStyleSet, Typeface};
 use skia_bindings as sb;
-use std::{
-    fmt,
-    mem::transmute,
-    ops::{Deref, DerefMut},
-    ptr,
-};
+use std::mem::transmute;
+use std::ops::Deref;
+use std::{fmt, ptr};
 
 pub type TypefaceFontStyleSet = RCHandle<sb::skia_textlayout_TypefaceFontStyleSet>;
 require_base_type!(sb::skia_textlayout_TypefaceFontStyleSet, sb::SkFontStyleSet);
@@ -22,12 +17,6 @@ impl Deref for TypefaceFontStyleSet {
     type Target = FontStyleSet;
     fn deref(&self) -> &Self::Target {
         unsafe { transmute_ref(self) }
-    }
-}
-
-impl DerefMut for TypefaceFontStyleSet {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        unsafe { transmute_ref_mut(self) }
     }
 }
 
@@ -59,6 +48,43 @@ impl TypefaceFontStyleSet {
         unsafe { sb::C_TypefaceFontStyleSet_appendTypeface(self.native_mut(), typeface.into_ptr()) }
         self
     }
+
+    /// Returns the number of typefaces in this set, see [`FontStyleSet::count`].
+    pub fn count(&mut self) -> usize {
+        self.base_mut().count()
+    }
+
+    /// Returns the style and the name of the style at `index`, see [`FontStyleSet::style`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is not less than [`Self::count`].
+    pub fn style(&mut self, index: usize) -> (FontStyle, Option<String>) {
+        self.base_mut().style(index)
+    }
+
+    /// Returns the typeface at `index`, see [`FontStyleSet::new_typeface`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is not less than [`Self::count`].
+    pub fn new_typeface(&mut self, index: usize) -> Option<Typeface> {
+        self.base_mut().new_typeface(index)
+    }
+
+    /// Returns the typeface whose style is closest to `pattern`, see
+    /// [`FontStyleSet::match_style`].
+    pub fn match_style(&mut self, pattern: FontStyle) -> Option<Typeface> {
+        self.base_mut().match_style(pattern)
+    }
+
+    /// Returns the handle as one of its base class.
+    ///
+    /// This is private and no `DerefMut`, because a caller could swap the base handle for one of
+    /// another class.
+    fn base_mut(&mut self) -> &mut FontStyleSet {
+        unsafe { transmute_ref_mut(self) }
+    }
 }
 
 pub type TypefaceFontProvider = RCHandle<sb::skia_textlayout_TypefaceFontProvider>;
@@ -72,12 +98,6 @@ impl Deref for TypefaceFontProvider {
     type Target = FontMgr;
     fn deref(&self) -> &Self::Target {
         unsafe { transmute_ref(self) }
-    }
-}
-
-impl DerefMut for TypefaceFontProvider {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        unsafe { transmute_ref_mut(self) }
     }
 }
 
