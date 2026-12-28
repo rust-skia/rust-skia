@@ -10,8 +10,9 @@ use crate::gpu;
 use crate::prelude::*;
 use crate::{
     AlphaType, Bitmap, ColorSpace, ColorType, Data, EncodedImageFormat, IPoint, IRect, ISize,
-    ImageFilter, ImageGenerator, ImageInfo, Matrix, Paint, Picture, Pixmap, PixmapRef, Recorder,
-    SamplingOptions, Shader, SurfaceProps, TextureCompressionType, TileMode, YUVColorSpace,
+    ImageFilter, ImageGenerator, ImageInfo, Matrix, Paint, Picture, Pixel, Pixmap, PixmapRef,
+    Recorder, SamplingOptions, Shader, SurfaceProps, TextureCompressionType, TileMode,
+    YUVColorSpace,
 };
 
 pub use super::CubicResampler;
@@ -870,7 +871,7 @@ impl Image {
     ///
     /// Returns: `true` if pixels are copied to `dst_pixels`
     #[cfg(feature = "ganesh")]
-    pub fn read_pixels_with_context<'a, P>(
+    pub fn read_pixels_with_context<'a, P: Pixel>(
         &self,
         context: impl Into<Option<&'a mut gpu::DirectContext>>,
         dst_info: &ImageInfo,
@@ -955,7 +956,7 @@ impl Image {
 
     // _not_ deprecated, because we support separate functions in `ganesh` feature builds.
     /// See [`Self::read_pixels_with_context()`]
-    pub fn read_pixels<P>(
+    pub fn read_pixels<P: Pixel>(
         &self,
         dst_info: &ImageInfo,
         pixels: &mut [P],

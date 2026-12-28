@@ -376,7 +376,7 @@ impl<'pixels> Pixmap<'pixels> {
     /// - `pixels` destination pixel storage
     /// - `dst_row_bytes` destination row length
     /// - `src` source position
-    pub fn read_pixels<P>(
+    pub fn read_pixels<P: Pixel>(
         &self,
         dst_info: &ImageInfo,
         pixels: &mut [P],
@@ -607,14 +607,22 @@ impl<'pixels> PixmapRef<'pixels> {
     }
 }
 
-/// Implement this trait to use a pixel type in [`Pixmap::pixels()`].
+/// A plain type that can be read from and written to pixel memory.
+///
+/// Implement it to use a pixel type in [`Pixmap::pixels()`], or in functions that fill a slice, such
+/// as [`Pixmap::read_pixels()`].
 ///
 /// # Safety
 ///
-/// This trait is unsafe because external [`Pixel`] implementations may lie about their
-/// [`ColorType`] or fail to match the alignment of the pixels stored in [`Handle<Pixmap>`].
+/// - Every bit pattern must be a valid value, because Skia writes any bits into it.
+/// - The type must have a size greater than zero and no padding, because its bytes are lent out.
+/// - [`Pixel::matches_color_type()`] must return `true` only for a [`ColorType`] whose pixels have
+///   the memory layout of the type.
 pub unsafe trait Pixel: Copy {
     /// `true` if the type matches the color type's format.
+    ///
+    /// It returns `false` for all color types if no color type has pixels of this size. Such a type,
+    /// like [`f32`], can still be used in functions that fill a slice.
     fn matches_color_type(ct: ColorType) -> bool;
 }
 
@@ -651,6 +659,47 @@ unsafe impl Pixel for (u8, u8, u8, u8) {
             ct,
             ColorType::RGBA8888 | ColorType::RGB888x | ColorType::BGRA8888
         )
+    }
+}
+
+unsafe impl Pixel for u16 {
+    fn matches_color_type(ct: ColorType) -> bool {
+        matches!(
+            ct,
+            ColorType::RGB565
+                | ColorType::ARGB4444
+                | ColorType::A16Float
+                | ColorType::R16Float
+                | ColorType::A16UNorm
+                | ColorType::R16UNorm
+        )
+    }
+}
+
+unsafe impl Pixel for [u16; 2] {
+    fn matches_color_type(ct: ColorType) -> bool {
+        matches!(ct, ColorType::R16G16Float | ColorType::R16G16UNorm)
+    }
+}
+
+unsafe impl Pixel for [u16; 4] {
+    fn matches_color_type(ct: ColorType) -> bool {
+        matches!(
+            ct,
+            ColorType::RGBAF16
+                | ColorType::RGBAF16Norm
+                | ColorType::RGBF16F16F16x
+                | ColorType::R16G16B16A16UNorm
+                | ColorType::RGBA10x6
+                | ColorType::BGRA10101010XR
+        )
+    }
+}
+
+unsafe impl Pixel for f32 {
+    fn matches_color_type(_: ColorType) -> bool {
+        // Every color type with `f32` channels has four of them.
+        false
     }
 }
 

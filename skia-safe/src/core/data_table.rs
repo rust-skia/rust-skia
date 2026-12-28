@@ -1,3 +1,4 @@
+use crate::Pixel;
 use crate::prelude::*;
 use skia_bindings::{self as sb, SkDataTable, SkRefCntBase};
 use std::{
@@ -106,10 +107,13 @@ impl DataTable {
         }
     }
 
-    /// Returns a new table that contains a copy of the data in `slice`.
+    /// Returns a new table that contains a copy of the data in `slice`, with one entry per element.
+    ///
+    /// The elements must be a [`Pixel`] type, because the table lends out all their bytes, and a
+    /// [`Pixel`] type has no uninitialized ones.
     ///
     /// - `slice` contiguous array of data for all elements to be copied
-    pub fn from_slice<T: Copy>(slice: &[T]) -> Self {
+    pub fn from_slice<T: Pixel>(slice: &[T]) -> Self {
         unsafe {
             DataTable::from_ptr(sb::C_SkDataTable_MakeCopyArray(
                 slice.as_ptr() as _,
