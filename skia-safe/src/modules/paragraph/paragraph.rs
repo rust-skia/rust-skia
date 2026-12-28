@@ -272,9 +272,10 @@ impl Paragraph {
 
     /// Returns path for a text blob
     ///
-    /// * `text_blob` - a text blob
+    /// * `text_blob` - a text blob whose runs store a point for each glyph, as in the blobs of a
+    ///   [`Paragraph`] and runs from [`crate::TextBlobBuilder::alloc_run_pos()`]
     ///
-    /// Returns: a path
+    /// Returns: a path, which is empty if a run stores its positions in another way
     pub fn get_path(text_blob: &mut TextBlob) -> Path {
         Path::construct(|p| unsafe { sb::C_Paragraph_GetPath(text_blob.native_mut(), p) })
     }

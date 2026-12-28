@@ -216,6 +216,37 @@ fn copied_svg_paints_and_references_draw_like_the_original() {
     assert_eq!(draw(), original);
 }
 
+#[cfg(feature = "textlayout")]
+mod textlayout {
+    use skia_safe::textlayout::Paragraph;
+    use skia_safe::{Point, TextBlobBuilder};
+
+    use super::font;
+
+    /// Skia reads a point per glyph, which only the last blob stores.
+    #[test]
+    fn only_a_blob_with_points_has_a_path() {
+        let font = font();
+        let glyphs = font.str_to_glyphs_vec("ll");
+
+        let mut builder = TextBlobBuilder::new();
+        builder
+            .alloc_run(&font, 2, (10.0, 20.0), None)
+            .copy_from_slice(&glyphs);
+        assert!(Paragraph::get_path(&mut builder.make().unwrap()).is_empty());
+
+        let (run_glyphs, xs) = builder.alloc_run_pos_h(&font, 2, 20.0, None);
+        run_glyphs.copy_from_slice(&glyphs);
+        xs.copy_from_slice(&[10.0, 20.0]);
+        assert!(Paragraph::get_path(&mut builder.make().unwrap()).is_empty());
+
+        let (run_glyphs, points) = builder.alloc_run_pos(&font, 2, None);
+        run_glyphs.copy_from_slice(&glyphs);
+        points.copy_from_slice(&[Point::new(10.0, 20.0), Point::new(20.0, 20.0)]);
+        assert!(!Paragraph::get_path(&mut builder.make().unwrap()).is_empty());
+    }
+}
+
 fn surface(color: Color) -> Surface {
     let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
     surface.canvas().clear(color);

@@ -17,6 +17,7 @@
 
 // m84: needs definition of SkFontData
 #include "src/core/SkFontDescriptor.h"
+#include "src/core/SkTextBlobPriv.h"
 
 #include <optional>
 
@@ -312,6 +313,17 @@ extern "C" {
     }
 
     void C_Paragraph_GetPath(SkTextBlob* textBlob, SkPath* uninitialized) {
+        // Works around an out-of-bounds read in Skia: Paragraph::GetPath() reads an x/y point per glyph
+        // from every run, but only runs with full positioning store one. A blob with any other kind of
+        // run gets an empty path. The check can't be done in Rust, because only the private
+        // SkTextBlobRunIterator tells how a run stores its positions.
+        // TODO: Remove this check once Skia does it.
+        for (SkTextBlobRunIterator it(textBlob); !it.done(); it.next()) {
+            if (it.positioning() != SkTextBlobRunIterator::kFull_Positioning) {
+                new (uninitialized) SkPath();
+                return;
+            }
+        }
         new (uninitialized) SkPath(Paragraph::GetPath(textBlob));
     }
 
