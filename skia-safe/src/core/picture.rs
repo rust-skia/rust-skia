@@ -9,6 +9,8 @@ impl NativeRefCountedBase for SkPicture {
     type Base = SkRefCntBase;
 }
 
+unsafe impl NativeSendWhenUnique for SkPicture {}
+
 impl fmt::Debug for Picture {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Picture")

@@ -18,6 +18,8 @@ impl NativeRefCountedBase for SkDataTable {
     type Base = SkRefCntBase;
 }
 
+unsafe impl NativeSendWhenUnique for SkDataTable {}
+
 impl Index<usize> for DataTable {
     type Output = [u8];
 

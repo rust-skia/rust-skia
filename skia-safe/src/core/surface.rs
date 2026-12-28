@@ -10,6 +10,7 @@ use crate::gpu;
 use crate::image::read_pixels_callback;
 use crate::pixel_views;
 use crate::prelude::*;
+use crate::recorder::{self, recorder_type};
 use crate::{
     Bitmap, Canvas, ColorSpace, IPoint, IRect, ISize, Image, ImageInfo, Paint, Pixmap, PixmapView,
     Point, ReadPixelsError, SamplingOptions, SurfaceProps, YUVColorSpace,
@@ -169,6 +170,22 @@ require_type_equality!(sb::SkSurface_INHERITED, sb::SkRefCnt);
 
 impl NativeRefCountedBase for SkSurface {
     type Base = SkRefCntBase;
+}
+
+// Surfaces on the GPU share their context with the sending thread. A raster surface shares only its
+// pixels, and only with images. Skia copies them before the surface changes while an image exists.
+unsafe impl ConditionallySend for Surface {
+    fn can_send(&self) -> bool {
+        self.is_unique() && self.is_raster()
+    }
+}
+
+impl Surface {
+    /// Returns `true` if the pixels of the surface are in main memory.
+    fn is_raster(&self) -> bool {
+        let recorder = unsafe { self.native().baseRecorder().as_ref() };
+        recorder.is_some_and(|recorder| recorder_type(recorder) == recorder::Type::CPU)
+    }
 }
 
 impl fmt::Debug for Surface {
@@ -510,7 +527,7 @@ impl Surface {
         let sampling = sampling.into();
         // A picture that records this draw must not change with the surface, so it gets an image
         // that keeps its pixels.
-        if self.recording_context().is_none() {
+        if self.is_raster() {
             if let Some(image) = self.make_temporary_image() {
                 canvas.draw_image_with_sampling_options(image, offset, sampling, paint);
             }

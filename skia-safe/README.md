@@ -154,23 +154,45 @@ No prebuilt binaries include FreeType for these platforms, so Skia is built from
 
 ## Multithreading
 
-Conflicting with Rust philosophy, we've decided to fully support Skia's reference counting semantics, which means that all reference counted types can be cloned and modified from within the same thread. To send a reference counted type to another thread, its reference count must be 1, and must be wrapped with the `Sendable` type and then unwrapped in the receiving thread. The following functions support the sending mechanism:
+Conflicting with Rust philosophy, we've decided to fully support Skia's reference counting semantics, which means that all reference counted types can be cloned and modified from within the same thread. Immutable types, such as `Image`, `Picture`, and `Typeface`, are `Send` and `Sync`.
 
-Every mutable reference counted type implements the following two functions:
+A raster `Surface` is not `Send`, but can be sent to another thread while its reference count is 1. It must be wrapped with the `Sendable` type and then unwrapped in the receiving thread. The trait `ConditionallySend` supports this with the following two functions:
 
 `can_send(&self) -> bool` 
 
 returns `true` if the handle can be sent to another thread right now.
 
-`unsafe wrap_send(self) -> Result<Sendable<Self>, Self>` 
+`wrap_send(self) -> Result<Sendable<Self>, Self>` 
 
-wraps the handle into a `Sendable` type that implements `Send`. The function is unsafe because it only checks the reference count of the object itself. The caller must guarantee that the objects it refers to, such as font managers or GPU contexts, are not used from two threads at the same time.
+wraps the handle into a `Sendable` type that implements `Send`.
 
 And the `Sendable` type implements:
 
-`unwrap(self)`
+`into_inner(self)`
 
 which unwraps the original handle.
+
+All other types that are not `Send`, such as GPU surfaces, `DirectContext`, `FontMgr`, `Shaper`, `textlayout::ParagraphBuilder`, and `svg::Dom`, can share objects with the sending thread even when their own reference count is 1. Create them on the thread that uses them. To move a GPU context together with its surfaces anyway, put all handles that share the context into one type and implement `Send` for it:
+
+```rust
+struct Gpu {
+    surface: Surface,
+    context: DirectContext,
+}
+
+// All handles that share the context are in this struct, and Metal contexts are not bound to a thread.
+// A handle that stays behind would cause a data race.
+unsafe impl Send for Gpu {}
+
+impl Gpu {
+    fn run(mut self) { /* draws on the receiving thread */ }
+}
+
+// Calling a method moves the whole struct into the closure, and not only the fields it uses.
+thread::spawn(move || gpu.run());
+```
+
+To find out whether a handle holds the only reference to its object, use `is_unique()`.
 
 For more information about the various wrapper types, take a look [at the rust-skia wiki](https://github.com/rust-skia/rust-skia/wiki/Wrapper-Types).
 

@@ -26,6 +26,8 @@ impl NativeRefCountedBase for GrD3DAlloc {
     type Base = SkRefCntBase;
 }
 
+unsafe impl NativeSendWhenUnique for GrD3DAlloc {}
+
 impl fmt::Debug for Alloc {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Alloc").finish()
@@ -40,6 +42,8 @@ unsafe_send_sync!(MemoryAllocator);
 impl NativeRefCountedBase for GrD3DMemoryAllocator {
     type Base = SkRefCntBase;
 }
+
+unsafe impl NativeSendWhenUnique for GrD3DMemoryAllocator {}
 
 impl fmt::Debug for MemoryAllocator {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

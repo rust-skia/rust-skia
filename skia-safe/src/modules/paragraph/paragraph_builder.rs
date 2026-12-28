@@ -5,6 +5,11 @@ use skia_bindings as sb;
 use super::{FontCollection, Paragraph, ParagraphStyle, PlaceholderStyle, TextStyle};
 use crate::prelude::*;
 
+/// Builds a [`Paragraph`] from text and styles.
+///
+/// A builder is neither [`Send`] nor [`Sync`], because its paragraphs read the [`FontCollection`]
+/// that it shares with the caller. Create a builder and its font collection on the thread that lays
+/// out the paragraphs.
 pub type ParagraphBuilder = RefHandle<sb::skia_textlayout_ParagraphBuilder>;
 
 impl NativeDelete for sb::skia_textlayout_ParagraphBuilder {

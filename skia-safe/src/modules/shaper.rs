@@ -21,6 +21,11 @@ pub(crate) mod unicode;
 
 pub use run_handler::RunHandler;
 
+/// Shapes text into runs of positioned glyphs.
+///
+/// A shaper is neither [`Send`] nor [`Sync`]. [`Shaper::shape()`] writes to a buffer inside the
+/// shaper, and the fallback [`FontMgr`] is shared with the caller. Create a shaper on each thread
+/// that shapes text.
 pub type Shaper = RefHandle<SkShaper>;
 
 impl NativeDelete for SkShaper {

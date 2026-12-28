@@ -132,7 +132,7 @@ pub(crate) fn native_recorder_or_null(recorder: Option<&mut dyn Recorder>) -> *m
     })
 }
 
-fn recorder_type(recorder: &SkRecorder) -> Type {
+pub(crate) fn recorder_type(recorder: &SkRecorder) -> Type {
     let mut ty = Type::CPU;
     unsafe {
         sb::C_SkRecorder_type(recorder, &mut ty);
