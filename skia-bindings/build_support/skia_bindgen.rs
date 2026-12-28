@@ -119,6 +119,7 @@ pub fn generate_bindings(
         .constified_enum(".*Bits")
         .constified_enum("SkCanvas_SaveLayerFlagsSet")
         .constified_enum("GrVkAlloc_Flag")
+        .constified_enum("SkPngEncoder::FilterFlag")
         .constified_enum("GrGLBackendState")
         // not used:
         .blocklist_type("SkPathRef_Editor")
