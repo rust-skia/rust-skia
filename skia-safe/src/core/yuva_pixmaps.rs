@@ -252,10 +252,11 @@ impl YUVAPixmaps {
 
     /// Allocate space for pixmaps' pixels in the [`YUVAPixmaps`].
     pub fn allocate(info: &YUVAPixmapInfo) -> Option<Self> {
-        Self::try_construct(|pixmaps| unsafe {
-            sb::C_SkYUVAPixmaps_Allocate(pixmaps, info.native());
-            Self::native_is_valid(pixmaps)
-        })
+        // Skia leaves the pixels uninitialized, but callers can read them before they fill them.
+        Self::from_data(
+            info,
+            Data::new_zero_initialized(info.compute_total_bytes(None)),
+        )
     }
 
     /// Use storage in [`Data`] as backing store for pixmaps' pixels. [`Data`] is retained by the

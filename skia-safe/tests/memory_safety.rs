@@ -3,9 +3,57 @@
 //!
 //! `just test-valgrind` runs them, too, and finds invalid reads that do not change a result.
 
+use std::hint;
+
 #[cfg(any(feature = "pdf", feature = "textlayout"))]
 use skia_safe::FontMgr;
-use skia_safe::{Color, Path, Rect, Surface, surfaces};
+use skia_safe::yuva_info::{PlaneConfig, Subsampling};
+use skia_safe::yuva_pixmap_info::DataType;
+use skia_safe::{
+    Color, Path, Rect, Surface, YUVAInfo, YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, surfaces,
+};
+
+#[test]
+fn allocated_yuva_pixmaps_are_zeroed() {
+    let info = YUVAInfo::new(
+        (64, 64),
+        PlaneConfig::Y_U_V,
+        Subsampling::S444,
+        YUVColorSpace::JPEG,
+        None,
+        None,
+    )
+    .unwrap();
+    let info = YUVAPixmapInfo::from_data_type(&info, DataType::Unorm8, None).unwrap();
+
+    let pixmaps = YUVAPixmaps::allocate(&info).unwrap();
+    for plane in pixmaps.planes() {
+        assert!(plane.bytes().unwrap().iter().all(|byte| *byte == 0));
+    }
+}
+
+/// The rows are longer than the planes are wide, and Skia copies only the pixels.
+#[test]
+fn copied_yuva_pixmaps_are_zeroed_between_the_rows() {
+    let info = YUVAInfo::new(
+        (8, 64),
+        PlaneConfig::Y_U_V,
+        Subsampling::S444,
+        YUVColorSpace::JPEG,
+        None,
+        None,
+    )
+    .unwrap();
+    let info = YUVAPixmapInfo::from_data_type(&info, DataType::Unorm8, Some(&[256; 3])).unwrap();
+    let pixmaps = YUVAPixmaps::allocate(&info).unwrap();
+    // The copy probably gets this memory.
+    drop(hint::black_box(vec![7u8; 3 * 256 * 64]));
+
+    let copy = pixmaps.clone();
+    for plane in copy.planes() {
+        assert!(plane.bytes().unwrap().iter().all(|byte| *byte == 0));
+    }
+}
 
 /// These types are not trivial in C++, so passing them by value from Rust breaks the ABI.
 #[cfg(feature = "svg")]

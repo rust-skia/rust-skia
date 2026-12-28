@@ -3466,11 +3466,22 @@ extern "C" void C_SkYUVAPixmaps_destruct(SkYUVAPixmaps* self) {
 }
 
 extern "C" void C_SkYUVAPixmaps_MakeCopy(const SkYUVAPixmaps* self, SkYUVAPixmaps* uninitialized) {
-    new (uninitialized) SkYUVAPixmaps(SkYUVAPixmaps::MakeCopy(*self));
-}
-
-extern "C" void C_SkYUVAPixmaps_Allocate(SkYUVAPixmaps* uninitialized, const SkYUVAPixmapInfo* yuvaPixmapInfo) {
-    new (uninitialized) SkYUVAPixmaps(SkYUVAPixmaps::Allocate(*yuvaPixmapInfo));
+    // SkYUVAPixmaps::MakeCopy() leaves the bytes between the rows uninitialized. C++ never reads
+    // them, but Rust lends them out as part of the pixels.
+    new (uninitialized) SkYUVAPixmaps();
+    if (!self->isValid()) {
+        return;
+    }
+    const SkYUVAPixmapInfo info = self->pixmapsInfo();
+    *uninitialized = SkYUVAPixmaps::FromData(
+            info, SkData::MakeZeroInitialized(info.computeTotalBytes()));
+    for (int i = 0; i < uninitialized->numPlanes(); ++i) {
+        const SkPixmap& src = self->plane(i);
+        const SkPixmap& dst = uninitialized->plane(i);
+        for (int y = 0; y < src.height(); ++y) {
+            memcpy(dst.writable_addr(0, y), src.addr(0, y), src.info().minRowBytes());
+        }
+    }
 }
 
 extern "C" void C_SkYUVAPixmaps_FromData(SkYUVAPixmaps* uninitialized, const SkYUVAPixmapInfo* yuvaPixmapInfo, SkData* data) {
