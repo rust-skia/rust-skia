@@ -42,6 +42,8 @@ impl Deref for DirectContext {
 
 impl DerefMut for DirectContext {
     fn deref_mut(&mut self) -> &mut Self::Target {
+        // Safe code must never get a `RecordingContext` that isn't a `DirectContext`, because it
+        // could swap it in here.
         unsafe { transmute_ref_mut(self) }
     }
 }
