@@ -1,9 +1,7 @@
-use std::{
-    ffi::{CStr, CString, c_void},
-    fmt, io,
-    ops::Deref,
-    path::Path,
-};
+use std::ffi::{CStr, CString, c_void};
+use std::ops::Deref;
+use std::path::Path;
+use std::{fmt, fs, io};
 
 use skia_bindings::{self as sb, SkData};
 
@@ -148,11 +146,36 @@ impl Data {
         Data::from_ptr(unsafe { sb::C_SkData_MakeWithCString(cstr.as_ptr()) }).unwrap()
     }
 
-    /// Create a new `Data` referencing the file with the specified path. If the file cannot be
-    /// opened, the path contains 0 bytes, or the path is not valid UTF-8, this returns `None`.
-    ///
-    /// This function opens the file as a memory mapped file for the lifetime of `Data` returned.
+    /// Creates a new `Data` with the contents of the file at the specified path, or returns `None`
+    /// if the file cannot be read.
+    #[deprecated(
+        since = "0.160.0",
+        note = "This reads the whole file into memory and no longer maps it. Use Data::read_file(), or the unsafe Data::from_mapped_file() to map the file"
+    )]
     pub fn from_filename(path: impl AsRef<Path>) -> Option<Self> {
+        Self::read_file(path).ok()
+    }
+
+    /// Reads the whole file at the specified path into memory.
+    ///
+    /// The returned `Data` doesn't change with the file. To use a large file without copying it into
+    /// memory, see [`Self::from_mapped_file()`].
+    pub fn read_file(path: impl AsRef<Path>) -> io::Result<Self> {
+        fs::read(path).map(Self::new_with_owner)
+    }
+
+    /// Creates a new `Data` that maps the file at the specified path into memory, or returns `None`
+    /// if the file can't be mapped, if it is empty, or if the path is not valid UTF-8.
+    ///
+    /// The operating system loads the parts of the file that are used. Prefer
+    /// [`Self::read_file()`], unless the file is large and nothing else can write to it.
+    ///
+    /// # Safety
+    ///
+    /// Nothing, also no other process, may change or truncate the file while the returned `Data`, a
+    /// clone, or something that Skia made from it lives. The bytes of the `Data` would change with
+    /// the file, and reading a part that no longer exists can end the process.
+    pub unsafe fn from_mapped_file(path: impl AsRef<Path>) -> Option<Self> {
         let path = CString::new(path.as_ref().to_str()?).ok()?;
         Data::from_ptr(unsafe { sb::C_SkData_MakeFromFileName(path.as_ptr()) })
     }

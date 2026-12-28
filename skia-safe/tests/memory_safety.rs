@@ -3,14 +3,15 @@
 //!
 //! `just test-valgrind` runs them, too, and finds invalid reads that do not change a result.
 
-use std::hint;
+use std::io::Write;
 use std::mem::align_of;
+use std::{env, fs, hint, process};
 
 use skia_safe::vertices::{self, BuilderFlags, VertexMode};
 use skia_safe::yuva_info::{PlaneConfig, Subsampling};
 use skia_safe::yuva_pixmap_info::DataType;
 use skia_safe::{
-    AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, ImageInfo, NotWritable, Path,
+    AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, Data, ImageInfo, NotWritable, Path,
     PathBuilder, PathContourIter, PathIter, PathVerb, PictureRecorder, Pixmap, Point,
     ReadPixelsError, Rect, SamplingOptions, Surface, Vertices, YUVAInfo, YUVAPixmapInfo,
     YUVAPixmaps, YUVColorSpace, meshes, path, surfaces,
@@ -196,6 +197,19 @@ fn a_text_blob_has_no_cluster_past_its_text() {
     };
     assert!(make(2).is_some());
     assert!(make(3).is_none());
+}
+
+/// `SkData::MakeFromFileName()` maps the file, so the bytes would follow it.
+#[test]
+fn data_from_a_file_does_not_change_with_the_file() {
+    let path = env::temp_dir().join(format!("skia-safe-data-{}", process::id()));
+    fs::write(&path, [1; 4096]).unwrap();
+    let data = Data::read_file(&path).unwrap();
+    // Written in place, because reading a truncated mapping is a bus error.
+    let mut file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.write_all(&[2; 4096]).unwrap();
+    fs::remove_file(&path).unwrap();
+    assert_eq!(data.as_bytes(), [1; 4096]);
 }
 
 /// A `Picture` that holds the buffer can be drawn on another thread, and nothing shows whether a
