@@ -8,8 +8,8 @@ use std::hint;
 use skia_safe::yuva_info::{PlaneConfig, Subsampling};
 use skia_safe::yuva_pixmap_info::DataType;
 use skia_safe::{
-    Color, Path, Point, Rect, Surface, YUVAInfo, YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace,
-    surfaces,
+    Bitmap, Canvas, Color, Color4f, NotWritable, Path, Point, ReadPixelsError, Rect, Surface,
+    YUVAInfo, YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, surfaces,
 };
 #[cfg(any(feature = "pdf", feature = "textlayout"))]
 use skia_safe::{Font, FontMgr, FontStyle};
@@ -54,6 +54,58 @@ fn copied_yuva_pixmaps_are_zeroed_between_the_rows() {
     for plane in copy.planes() {
         assert!(plane.bytes().unwrap().iter().all(|byte| *byte == 0));
     }
+}
+
+/// An `Image` that shares the pixels can be drawn on another thread at the same time.
+#[test]
+fn shared_pixels_of_a_bitmap_are_not_written() {
+    let mut bitmap = red_bitmap();
+    let clone = bitmap.clone();
+    assert_not_writable(&mut bitmap, NotWritable::Shared);
+    drop(clone);
+
+    let mut subset = Bitmap::new();
+    assert!(bitmap.extract_subset(&mut subset, bitmap.bounds()));
+    assert_not_writable(&mut bitmap, NotWritable::Shared);
+    assert_not_writable(&mut subset, NotWritable::Shared);
+    drop(subset);
+
+    let pixel_ref = bitmap.pixel_ref();
+    assert_not_writable(&mut bitmap, NotWritable::Shared);
+    drop(pixel_ref);
+
+    bitmap.erase_color(Color::GREEN).unwrap();
+    assert_eq!(bitmap.get_color((0, 0)), Color::GREEN);
+    let image = bitmap.as_image();
+    bitmap.erase_color(Color::RED).unwrap();
+    assert_eq!(image.peek_pixels().unwrap().get_color((0, 0)), Color::GREEN);
+
+    bitmap.set_immutable();
+    let image = bitmap.as_image();
+    assert_not_writable(&mut bitmap, NotWritable::Immutable);
+    drop(image);
+    assert_not_writable(&mut bitmap, NotWritable::Immutable);
+}
+
+#[test]
+fn a_bitmap_without_pixels_is_not_written() {
+    assert_not_writable(&mut Bitmap::new(), NotWritable::NoPixels);
+}
+
+#[test]
+fn a_bitmap_is_writable_again_after_its_canvas() {
+    let mut bitmap = red_bitmap();
+    Canvas::from_bitmap(&mut bitmap, None)
+        .unwrap()
+        .clear(Color::BLUE);
+    assert_eq!(bitmap.get_color((0, 0)), Color::BLUE);
+    bitmap.erase_color(Color::RED).unwrap();
+
+    let mut surface = surface(Color::GREEN);
+    let read = surface.read_pixels_to_bitmap(&mut bitmap, (5, 5));
+    assert_eq!(read, Err(ReadPixelsError::NotRead));
+    surface.read_pixels_to_bitmap(&mut bitmap, (0, 0)).unwrap();
+    assert_eq!(bitmap.get_color((0, 0)), Color::GREEN);
 }
 
 /// Drawn into a PDF, such a cluster would make Skia read memory outside of the text.
@@ -398,6 +450,46 @@ fn surface(color: Color) -> Surface {
     let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
     surface.canvas().clear(color);
     surface
+}
+
+fn red_bitmap() -> Bitmap {
+    let mut bitmap = Bitmap::new();
+    bitmap.alloc_n32_pixels((1, 1), None);
+    bitmap.erase_color(Color::RED).unwrap();
+    bitmap
+}
+
+/// Checks that no function writes to the pixels of `bitmap`.
+fn assert_not_writable(bitmap: &mut Bitmap, reason: NotWritable) {
+    let area = bitmap.bounds();
+    let before = bitmap
+        .peek_pixels()
+        .map(|pixmap| pixmap.bytes().unwrap().to_vec());
+
+    assert_eq!(bitmap.erase_color(Color::BLUE), Err(reason));
+    assert_eq!(
+        bitmap.erase_color_4f(Color4f::from(Color::BLUE)),
+        Err(reason)
+    );
+    assert_eq!(bitmap.erase_argb(255, 0, 0, 255), Err(reason));
+    assert_eq!(bitmap.erase(Color::BLUE, area), Err(reason));
+    assert_eq!(
+        bitmap.erase_4f(Color4f::from(Color::BLUE), area),
+        Err(reason)
+    );
+    assert_eq!(bitmap.peek_pixels_mut().err(), Some(reason));
+    assert_eq!(Canvas::from_bitmap(bitmap, None).err(), Some(reason));
+
+    let mut surface = surface(Color::BLUE);
+    let not_writable = Err(ReadPixelsError::NotWritable(reason));
+    assert_eq!(surface.read_pixels_to_bitmap(bitmap, (0, 0)), not_writable);
+    let read = surface.canvas().read_pixels_to_bitmap(bitmap, (0, 0));
+    assert_eq!(read, not_writable);
+
+    let after = bitmap
+        .peek_pixels()
+        .map(|pixmap| pixmap.bytes().unwrap().to_vec());
+    assert_eq!(before, after);
 }
 
 #[cfg(any(feature = "pdf", feature = "textlayout"))]

@@ -10,7 +10,7 @@ use crate::image::read_pixels_callback;
 use crate::prelude::*;
 use crate::{
     Bitmap, Canvas, ColorSpace, IPoint, IRect, ISize, Image, ImageInfo, Paint, Pixmap, Point,
-    SamplingOptions, SurfaceProps, YUVColorSpace,
+    ReadPixelsError, SamplingOptions, SurfaceProps, YUVColorSpace,
 };
 
 pub use crate::image::{AsyncReadResult, RescaleGamma, RescaleMode};
@@ -618,7 +618,6 @@ impl Surface {
     }
 
     // TODO: why is self mut?
-    // TODO: why is Bitmap immutable?
 
     /// Copies [`crate::Rect`] of pixels from [`Surface`] into bitmap.
     ///
@@ -639,22 +638,30 @@ impl Surface {
     ///
     /// Pass negative values for `src.x` or `src.y` to offset pixels across or down destination.
     ///
-    /// Does not copy, and returns `false` if:
-    /// - Source and destination rectangles do not intersect.
-    /// - [`Surface`] pixels could not be converted to `dst.color_type()` or `dst.alpha_type()`.
-    /// - dst pixels could not be allocated.
-    /// - `dst.row_bytes()` is too small to contain one row of pixels.
-    ///
-    /// * `dst` - storage for pixels copied from [`Surface`]
+    /// * `bitmap` - storage for pixels copied from [`Surface`]
     /// * `src.x` - offset into readable pixels on x-axis; may be negative
     /// * `src.y` - offset into readable pixels on y-axis; may be negative
     ///
-    /// Returns: `true` if pixels were copied
-    ///
     /// Example (C++): <https://fiddle.skia.org/c/@Surface_readPixels_3>
-    pub fn read_pixels_to_bitmap(&mut self, bitmap: &Bitmap, src: impl Into<IPoint>) -> bool {
+    ///
+    /// # Errors
+    ///
+    /// Does not copy, and returns [`ReadPixelsError::NotWritable`] if the pixels of `bitmap` can't
+    /// be written, or [`ReadPixelsError::NotRead`] if:
+    /// - Source and destination rectangles do not intersect.
+    /// - [`Surface`] pixels are not readable.
+    /// - [`Surface`] pixels could not be converted to `bitmap.color_type()` or
+    ///   `bitmap.alpha_type()`.
+    /// - `bitmap.row_bytes()` is too small to contain one row of pixels.
+    pub fn read_pixels_to_bitmap(
+        &mut self,
+        bitmap: &mut Bitmap,
+        src: impl Into<IPoint>,
+    ) -> Result<(), ReadPixelsError> {
+        bitmap.check_writable()?;
         let src = src.into();
-        unsafe { self.native_mut().readPixels2(bitmap.native(), src.x, src.y) }
+        let read = unsafe { self.native_mut().readPixels2(bitmap.native(), src.x, src.y) };
+        read.then_some(()).ok_or(ReadPixelsError::NotRead)
     }
 
     /// Makes surface pixel data available to caller, possibly asynchronously. It can also rescale

@@ -16,9 +16,10 @@ use crate::gpu::{DirectContext, RecordingContext};
 use crate::{Arc, ColorSpace};
 use crate::{
     Bitmap, BlendMode, Blender, ClipOp, Color, Color4f, Data, Drawable, FilterMode, Font, GlyphId,
-    IPoint, IRect, ISize, Image, ImageFilter, ImageInfo, M44, Matrix, Mesh, Paint, Path, Picture,
-    Pixmap, Point, QuickReject, RRect, RSXform, Rect, Region, SamplingOptions, Shader, Surface,
-    SurfaceProps, TextBlob, TextEncoding, TileMode, Vector, Vertices, prelude::*, scalar,
+    IPoint, IRect, ISize, Image, ImageFilter, ImageInfo, M44, Matrix, Mesh, NotWritable, Paint,
+    Path, Picture, Pixmap, Point, QuickReject, RRect, RSXform, ReadPixelsError, Rect, Region,
+    SamplingOptions, Shader, Surface, SurfaceProps, TextBlob, TextEncoding, TileMode, Vector,
+    Vertices, prelude::*, scalar,
 };
 
 pub use lattice::Lattice;
@@ -408,7 +409,8 @@ impl Canvas {
     /// Constructs a canvas that draws into bitmap.
     /// Use props to match the device characteristics, like LCD striping.
     ///
-    /// bitmap is copied so that subsequently editing bitmap will not affect constructed [`Canvas`].
+    /// The canvas shares the pixels of `bitmap`, which stays mutably borrowed until the canvas is
+    /// dropped.
     ///
     /// - `bitmap` width, height, [`crate::ColorType`], [`crate::AlphaType`], and pixel storage of
     ///   raster surface
@@ -418,21 +420,24 @@ impl Canvas {
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Canvas_copy_const_SkBitmap>
     /// Example (C++): <https://fiddle.skia.org/c/@Canvas_const_SkBitmap_const_SkSurfaceProps>
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NotWritable`] if the pixels of `bitmap` can't be written.
     pub fn from_bitmap<'lt>(
-        bitmap: &Bitmap,
+        bitmap: &'lt mut Bitmap,
         props: Option<&SurfaceProps>,
-    ) -> Option<OwnedCanvas<'lt>> {
-        // <https://github.com/rust-skia/rust-skia/issues/669>
-        if !bitmap.is_ready_to_draw() {
-            return None;
-        }
-        let props_ptr = props.native_ptr_or_null();
-        let ptr = if props_ptr.is_null() {
-            unsafe { sb::C_SkCanvas_newFromBitmap(bitmap.native()) }
-        } else {
-            unsafe { sb::C_SkCanvas_newFromBitmapAndProps(bitmap.native(), props_ptr) }
+    ) -> Result<OwnedCanvas<'lt>, NotWritable> {
+        bitmap.check_writable()?;
+        let canvas = unsafe {
+            match props {
+                Some(props) => {
+                    sb::C_SkCanvas_newFromBitmapAndProps(bitmap.native(), props.native())
+                }
+                None => sb::C_SkCanvas_newFromBitmap(bitmap.native()),
+            }
         };
-        Canvas::own_from_native_ptr(ptr)
+        Ok(Canvas::own_from_native_ptr(canvas).expect("`new` never returns null"))
     }
 
     /// Returns [`ImageInfo`] for [`Canvas`]. If [`Canvas`] is not associated with raster surface or
@@ -738,24 +743,30 @@ impl Canvas {
     ///
     /// Pass negative values for srcX or srcY to offset pixels across or down bitmap.
     ///
-    /// Does not copy, and returns `false` if:
+    /// - `bitmap` storage for pixels copied from [`Canvas`]
+    /// - `src` offset into readable pixels; may be negative
+    ///
+    /// Example (C++): <https://fiddle.skia.org/c/@Canvas_readPixels_3>
+    ///
+    /// # Errors
+    ///
+    /// Does not copy, and returns [`ReadPixelsError::NotWritable`] if the pixels of `bitmap` can't
+    /// be written, or [`ReadPixelsError::NotRead`] if:
     /// - Source and destination rectangles do not intersect.
     /// - [`Canvas`] pixels could not be converted to `bitmap.color_type()` or
     ///   `bitmap.alpha_type()`.
     /// - [`Canvas`] pixels are not readable; for instance, [`Canvas`] is document-based.
-    /// - bitmap pixels could not be allocated.
     /// - `bitmap.row_bytes()` is too small to contain one row of pixels.
-    ///
-    /// - `bitmap` storage for pixels copied from [`Canvas`]
-    /// - `src` offset into readable pixels; may be negative
-    ///
-    /// Returns `true` if pixels were copied
-    ///
-    /// Example (C++): <https://fiddle.skia.org/c/@Canvas_readPixels_3>
-    #[must_use]
-    pub fn read_pixels_to_bitmap(&self, bitmap: &mut Bitmap, src: impl Into<IPoint>) -> bool {
+    pub fn read_pixels_to_bitmap(
+        &self,
+        bitmap: &mut Bitmap,
+        src: impl Into<IPoint>,
+    ) -> Result<(), ReadPixelsError> {
+        bitmap.check_writable()?;
         let src = src.into();
-        unsafe { sb::SkCanvas_readPixels2(self.native_ptr(), bitmap.native_mut(), src.x, src.y) }
+        let read =
+            unsafe { sb::SkCanvas_readPixels2(self.native_ptr(), bitmap.native(), src.x, src.y) };
+        read.then_some(()).ok_or(ReadPixelsError::NotRead)
     }
 
     /// Copies [`Rect`] from pixels to [`Canvas`]. [`Matrix`] and clip are ignored.

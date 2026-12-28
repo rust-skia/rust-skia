@@ -1,4 +1,4 @@
-use std::{ffi, fmt, ptr};
+use std::{error, ffi, fmt, ptr};
 
 use skia_bindings::{self as sb, SkBitmap};
 
@@ -21,12 +21,10 @@ use crate::{
 ///
 /// If pixel array is primarily written to, use [`crate::Surface`] for better performance.
 ///
-/// Declaring [`Bitmap`] const prevents altering [`ImageInfo`]: the [`Bitmap`] height, width, and so
-/// on cannot change. It does not affect [`PixelRef`]: a caller may write its pixels. Declaring
-/// [`Bitmap`] const affects [`Bitmap`] configuration, not its contents.
+/// Clones and subsets of a [`Bitmap`] share its pixels. The functions that write to the pixels fail
+/// with [`NotWritable`] while something shares them.
 ///
-/// [`Bitmap`] is not thread safe. Each thread must have its own copy of [`Bitmap`] fields, although
-/// threads may share the underlying pixel array.
+/// [`Bitmap`] is not thread safe. Use [`Bitmap::as_image()`] to read its pixels on another thread.
 pub type Bitmap = Handle<SkBitmap>;
 
 impl NativeDrop for SkBitmap {
@@ -240,10 +238,15 @@ impl Bitmap {
     ///
     /// Once [`PixelRef`] is marked immutable, the setting cannot be cleared.
     ///
-    /// Writing to immutable [`Bitmap`] pixels triggers an assert on debug builds.
+    /// Functions that write to the pixels return [`NotWritable::Immutable`] afterwards.
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Bitmap_setImmutable>
     pub fn set_immutable(&mut self) {
+        // Once the flag is set, an image on another thread can read it, so setting it again would be
+        // a data race.
+        if self.is_immutable() {
+            return;
+        }
         unsafe { self.native_mut().setImmutable() }
     }
 
@@ -594,8 +597,14 @@ impl Bitmap {
     /// higher color resolution.
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Bitmap_eraseColor>
-    pub fn erase_color(&self, c: impl Into<Color>) {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NotWritable`] and changes nothing if the pixels can't be written.
+    pub fn erase_color(&mut self, c: impl Into<Color>) -> Result<(), NotWritable> {
+        self.check_writable()?;
         unsafe { self.native().eraseColor1(c.into().into_native()) }
+        Ok(())
     }
 
     /// Replaces pixel values with `c`, interpreted as being in the sRGB [`ColorSpace`]. All pixels
@@ -604,8 +613,14 @@ impl Bitmap {
     /// opaque. If [`Self::color_type()`] is [`ColorType::Alpha8`], then RGB is ignored.
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Bitmap_eraseColor>
-    pub fn erase_color_4f(&self, c: impl AsRef<Color4f>) {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NotWritable`] and changes nothing if the pixels can't be written.
+    pub fn erase_color_4f(&mut self, c: impl AsRef<Color4f>) -> Result<(), NotWritable> {
+        self.check_writable()?;
         unsafe { self.native().eraseColor(c.as_ref().into_native()) }
+        Ok(())
     }
 
     /// Replaces pixel values with unpremultiplied color built from `a`, `r`, `g`, and `b`,
@@ -613,8 +628,14 @@ impl Bitmap {
     /// are affected. If the [`Self::color_type()`] is [`ColorType::Gray8`] or [`ColorType::RGB565`],
     /// then `a` is ignored; `r`, `g`, and `b` are treated as opaque. If [`Self::color_type()`] is
     /// [`ColorType::Alpha8`], then `r`, `g`, and `b` are ignored.
-    pub fn erase_argb(&self, a: u8, r: u8, g: u8, b: u8) {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NotWritable`] and changes nothing if the pixels can't be written.
+    pub fn erase_argb(&mut self, a: u8, r: u8, g: u8, b: u8) -> Result<(), NotWritable> {
+        self.check_writable()?;
         unsafe { sb::C_SkBitmap_eraseARGB(self.native(), a.into(), r.into(), g.into(), b.into()) }
+        Ok(())
     }
 
     /// Replaces pixel values inside area with c. interpreted as being in the sRGB [`ColorSpace`].
@@ -627,11 +648,21 @@ impl Bitmap {
     /// higher color resolution.
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Bitmap_erase>
-    pub fn erase(&self, c: impl Into<Color>, area: impl AsRef<IRect>) {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NotWritable`] and changes nothing if the pixels can't be written.
+    pub fn erase(
+        &mut self,
+        c: impl Into<Color>,
+        area: impl AsRef<IRect>,
+    ) -> Result<(), NotWritable> {
+        self.check_writable()?;
         unsafe {
             self.native()
                 .erase1(c.into().into_native(), area.as_ref().native())
         }
+        Ok(())
     }
 
     /// Replaces pixel values inside area with c. interpreted as being in the sRGB [`ColorSpace`].
@@ -641,11 +672,21 @@ impl Bitmap {
     /// RGB is treated as opaque. If `color_type()` is [`ColorType::Alpha8`], then RGB is ignored.
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Bitmap_erase>
-    pub fn erase_4f(&self, c: impl AsRef<Color4f>, area: impl AsRef<IRect>) {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NotWritable`] and changes nothing if the pixels can't be written.
+    pub fn erase_4f(
+        &mut self,
+        c: impl AsRef<Color4f>,
+        area: impl AsRef<IRect>,
+    ) -> Result<(), NotWritable> {
+        self.check_writable()?;
         unsafe {
             self.native()
                 .erase(c.as_ref().into_native(), area.as_ref().native())
         }
+        Ok(())
     }
 
     /// Returns pixel at `(x, y)` as unpremultiplied color.  
@@ -791,6 +832,41 @@ impl Bitmap {
         unsafe { self.native().peekPixels(pixmap.native_mut()) }.then_some(pixmap)
     }
 
+    /// Returns the pixels of [`Bitmap`] for reading and writing. This is a rust-skia specific
+    /// function.
+    ///
+    /// Call [`Self::notify_pixels_changed()`] after writing, so that Skia does not draw cached
+    /// copies of the previous pixels.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NotWritable`] if the pixels can't be written.
+    pub fn peek_pixels_mut(&mut self) -> Result<Pixmap<'_>, NotWritable> {
+        self.check_writable()?;
+        let mut pixmap = Pixmap::default();
+        let has_address = unsafe { self.native().peekPixels(pixmap.native_mut()) };
+        assert!(has_address, "writable pixels have an address");
+        Ok(pixmap)
+    }
+
+    /// Checks that a write to the pixels reaches nothing but this [`Bitmap`].
+    ///
+    /// Every function that writes to the pixels of a [`Bitmap`] needs this check, because clones,
+    /// [`Image`]s, and [`PixelRef`]s refer to the same memory.
+    pub(crate) fn check_writable(&self) -> Result<(), NotWritable> {
+        let pixel_ref = self.native().fPixelRef.fPtr;
+        if pixel_ref.is_null() || !self.is_ready_to_draw() {
+            return Err(NotWritable::NoPixels);
+        }
+        if self.is_immutable() {
+            return Err(NotWritable::Immutable);
+        }
+        if !unsafe { NativeRefCounted::unique(pixel_ref) } {
+            return Err(NotWritable::Shared);
+        }
+        Ok(())
+    }
+
     /// Make a shader with the specified tiling, matrix and sampling.  
     /// Defaults to clamp in both X and Y.
     pub fn to_shader<'a>(
@@ -822,9 +898,65 @@ impl Bitmap {
     }
 }
 
+/// Why the pixels of a [`Bitmap`] can't be written.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum NotWritable {
+    /// The bitmap has no pixels.
+    NoPixels,
+    /// The pixels are marked as immutable, see [`Bitmap::set_immutable()`].
+    Immutable,
+    /// Something else refers to the pixels, such as a clone of the bitmap or a [`PixelRef`].
+    Shared,
+}
+
+impl fmt::Display for NotWritable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoPixels => "the bitmap has no pixels",
+            Self::Immutable => "the pixels of the bitmap are immutable",
+            Self::Shared => "the pixels of the bitmap are shared",
+        })
+    }
+}
+
+impl error::Error for NotWritable {}
+
+/// Why no pixels were read into a [`Bitmap`].
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum ReadPixelsError {
+    /// The pixels of the destination can't be written.
+    NotWritable(NotWritable),
+    /// The source didn't copy pixels. The function that returns this error lists the reasons.
+    NotRead,
+}
+
+impl From<NotWritable> for ReadPixelsError {
+    fn from(not_writable: NotWritable) -> Self {
+        Self::NotWritable(not_writable)
+    }
+}
+
+impl fmt::Display for ReadPixelsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotWritable(_) => "the destination can't be written",
+            Self::NotRead => "the source didn't copy pixels",
+        })
+    }
+}
+
+impl error::Error for ReadPixelsError {
+    fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+        match self {
+            Self::NotWritable(not_writable) => Some(not_writable),
+            Self::NotRead => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::TileMode;
+    use super::{NotWritable, TileMode};
     use crate::{AlphaType, Bitmap, Canvas, ColorSpace, ColorType, ImageInfo, SamplingOptions};
 
     #[test]
@@ -882,7 +1014,7 @@ mod tests {
             panic!("set_info failed");
         }
 
-        let canvas = Canvas::from_bitmap(&bitmap, None);
-        assert!(canvas.is_none());
+        let canvas = Canvas::from_bitmap(&mut bitmap, None);
+        assert_eq!(canvas.err(), Some(NotWritable::NoPixels));
     }
 }

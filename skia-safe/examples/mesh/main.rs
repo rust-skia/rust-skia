@@ -434,7 +434,9 @@ fn main() {
 
     let mut bitmap = Bitmap::new();
     bitmap.alloc_n32_pixels(SIZE, false);
-    assert!(surface.read_pixels_to_bitmap(&bitmap, (0, 0)));
+    surface
+        .read_pixels_to_bitmap(&mut bitmap, (0, 0))
+        .expect("read the pixels back");
 
     let expect = |what: &str, (x, y): (f32, f32), (r, g, b): (u8, u8, u8)| {
         let color = bitmap.get_color((x as i32, y as i32));
