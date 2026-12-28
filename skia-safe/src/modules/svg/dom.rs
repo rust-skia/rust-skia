@@ -11,6 +11,7 @@ use crate::{Canvas, Size};
 use skia_bindings::{self as sb, SkRefCntBase};
 
 use super::Svg;
+use super::rendering::RenderingScope;
 
 pub type Dom = RCHandle<sb::SkSVGDOM>;
 require_base_type!(sb::SkSVGDOM, sb::SkRefCnt);
@@ -93,12 +94,18 @@ impl Dom {
         }
     }
 
+    /// Renders the DOM into `canvas`.
+    ///
+    /// Until this returns, a resource provider must neither change a node of this SVG nor use
+    /// `canvas`. Skia calls the provider in the middle of a draw, and the process aborts if it does.
     pub fn render(&self, canvas: &Canvas) {
         // TODO: may be we should init ICU whenever we expose a Canvas?
         #[cfg(all(feature = "embed-icudtl", feature = "textlayout"))]
         crate::icu::init();
 
-        unsafe { sb::SkSVGDOM::render(self.native() as &_, canvas.lock().ptr()) }
+        let root = unsafe { sb::C_SkSVGDOM_getRoot(self.native()) };
+        let _rendering = unsafe { RenderingScope::enter(root.cast()) };
+        unsafe { self.native().render(canvas.lock().ptr()) }
     }
 
     /// Specify a "container size" for the SVG dom.

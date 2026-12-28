@@ -11,6 +11,7 @@ mod mask;
 mod node;
 mod node_hierarchy;
 mod pattern;
+mod rendering;
 mod shape;
 mod stop;
 mod svg_;

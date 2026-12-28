@@ -21,7 +21,11 @@ impl TransformableNode {
     /// Sets the `transform` attribute.
     ///
     /// The change is visible through all handles to this node.
+    ///
+    /// Must not be called by a resource provider while this node is rendered. The process aborts if
+    /// it is.
     pub fn set_transform(&self, transform: &Matrix) {
+        self.assert_not_being_rendered();
         unsafe {
             sb::C_SkSVGTransformableNode_setTransform(self.native_mut_force(), transform.native())
         }

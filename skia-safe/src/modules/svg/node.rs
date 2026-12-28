@@ -2,7 +2,7 @@ use super::{
     Circle, ClipPath, ColorSpace, DebugAttributes, Defs, Display, Ellipse, Fill, FillRule, Filter,
     FontFamily, FontSize, FontStyle, FontWeight, G, Image, IriFunc, Length, Line, LineCap,
     LineJoin, LinearGradient, Mask, Paint, Path, Poly, RadialGradient, Rect, Stop, TSpan, Text,
-    TextAnchor, TextLiteral, TextPath, Use, Visibility, fe, pattern::Pattern, svg_::Svg,
+    TextAnchor, TextLiteral, TextPath, Use, Visibility, fe, pattern::Pattern, rendering, svg_::Svg,
 };
 use crate::{Color, prelude::*, scalar};
 use skia_bindings as sb;
@@ -16,8 +16,9 @@ pub type NodeTag = sb::SkSVGTag;
 /// one handle is visible through all others. Setters therefore need only `&self`, and getters
 /// return copies.
 //
-// This is why a setter with `&self` is sound: no safe function returns a reference into a node, and
-// the handles are neither `Send` nor `Sync`.
+// This is why a setter with `&self` is sound: no safe function returns a reference into a node, the
+// handles are neither `Send` nor `Sync`, and `assert_not_being_rendered` excludes the references
+// that C++ holds while it renders.
 pub type Node = RCHandle<sb::SkSVGNode>;
 
 impl NativeRefCountedBase for sb::SkSVGNode {
@@ -82,6 +83,17 @@ impl Node {
 
     pub fn typed(self) -> TypedNode {
         TypedNode::from_ptr(self.into_ptr())
+    }
+
+    /// Panics if an SVG that contains this node is being rendered.
+    ///
+    /// Every call that changes a node needs this check, because Skia reads the node's memory while
+    /// it calls the resource provider.
+    pub(crate) fn assert_not_being_rendered(&self) {
+        assert!(
+            !rendering::is_rendered(self.native()),
+            "SVG node changed while it is rendered"
+        );
     }
 
     skia_svg_macros::attrs! {

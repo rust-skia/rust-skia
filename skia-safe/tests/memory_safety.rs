@@ -342,6 +342,107 @@ fn an_svg_text_is_no_container() {
     dom.render(surface(Color::WHITE).canvas());
 }
 
+/// While Skia renders an SVG, it calls Rust code that can hold handles to the nodes.
+#[cfg(feature = "svg")]
+mod svg_rendering {
+    use std::cell::RefCell;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::rc::Rc;
+
+    use skia_safe::resources::ResourceProvider;
+    use skia_safe::svg::{Dom, G, Length, LengthUnit, Svg, TSpan, Text, TypedNode};
+    use skia_safe::{Color, Data, FontMgr, Matrix, Typeface};
+
+    use super::surface;
+
+    // Without line breaks, because Skia turns them into text nodes.
+    const SVG_WITH_IMAGE: &str = concat!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink""#,
+        r#" width="4" height="4"><g><image xlink:href="image.png" width="4" height="4"/></g></svg>"#,
+    );
+
+    #[test]
+    fn a_resource_provider_cannot_change_a_node_of_the_rendered_svg() {
+        let provider = Provider::default();
+        let dom = Dom::from_str(SVG_WITH_IMAGE, provider.clone()).unwrap();
+        let root = dom.root();
+        let TypedNode::G(group) = root.children_typed().remove(0) else {
+            panic!("no group");
+        };
+        let TypedNode::Image(image) = group.children_typed().remove(0) else {
+            panic!("no image");
+        };
+        let (text, span) = (Text::default(), TSpan::default());
+        text.append_child(span.clone().into_node());
+        root.append_child(text.clone().into_node());
+
+        let changes: [Action; 5] = [
+            Rc::new(move || root.set_width(pixels(2.0))),
+            Rc::new(move || group.append_child(G::default().into_node())),
+            Rc::new(move || image.set_transform(&Matrix::default())),
+            Rc::new(move || text.append_child(TSpan::default().into_node())),
+            Rc::new(move || span.set_opacity(0.5)),
+        ];
+        for change in changes {
+            assert!(!provider.succeeds_while_rendering(&dom, change.clone()));
+            change();
+        }
+    }
+
+    #[test]
+    fn a_resource_provider_can_change_and_render_another_svg() {
+        let provider = Provider::default();
+        let dom = Dom::from_str(SVG_WITH_IMAGE, provider.clone()).unwrap();
+        let resize_and_render_another = || {
+            let other = Dom::from_str(SVG_WITH_IMAGE, FontMgr::empty()).unwrap();
+            let other_root: Svg = other.root();
+            other_root.set_width(pixels(2.0));
+            other.render(surface(Color::WHITE).canvas());
+            other_root.set_width(pixels(3.0));
+        };
+        assert!(provider.succeeds_while_rendering(&dom, Rc::new(resize_and_render_another)));
+    }
+
+    type Action = Rc<dyn Fn()>;
+
+    /// Runs a function when Skia loads the image, and stores if it returned without a panic.
+    #[derive(Clone, Default)]
+    struct Provider {
+        on_load: Rc<RefCell<Option<Action>>>,
+        succeeded: Rc<RefCell<Option<bool>>>,
+    }
+
+    impl Provider {
+        fn succeeds_while_rendering(&self, dom: &Dom, on_load: Action) -> bool {
+            *self.on_load.borrow_mut() = Some(on_load);
+            dom.render(surface(Color::WHITE).canvas());
+            self.succeeded.take().expect("no image loaded")
+        }
+    }
+
+    impl ResourceProvider for Provider {
+        fn load(&self, _: &str, _: &str) -> Option<Data> {
+            let on_load = self.on_load.take().unwrap();
+            // A panic must not reach the C++ code that calls this function.
+            let result = catch_unwind(AssertUnwindSafe(|| on_load()));
+            *self.succeeded.borrow_mut() = Some(result.is_ok());
+            None
+        }
+
+        fn load_typeface(&self, _: &str, _: &str) -> Option<Typeface> {
+            None
+        }
+
+        fn font_mgr(&self) -> FontMgr {
+            FontMgr::empty()
+        }
+    }
+
+    fn pixels(value: f32) -> Length {
+        Length::new(value, LengthUnit::PX)
+    }
+}
+
 #[cfg(feature = "svg")]
 #[test]
 fn copied_svg_paints_and_references_draw_like_the_original() {

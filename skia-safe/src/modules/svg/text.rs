@@ -33,8 +33,12 @@ impl TextContainer {
     ///
     /// Don't add a node to itself or to one of its descendants, because rendering them would never
     /// end.
+    ///
+    /// Must not be called by a resource provider while this container is rendered. The process aborts if
+    /// it is.
     pub fn append_child(&self, node: impl Into<Node>) {
         let node = node.into();
+        self.assert_not_being_rendered();
         unsafe { sb::C_SkSVGTextContainer_appendChild(self.native_mut_force(), node.into_ptr()) }
     }
 
