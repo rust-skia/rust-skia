@@ -104,13 +104,11 @@ pub mod images {
         data: impl Into<Data>,
         alpha_type: impl Into<Option<AlphaType>>,
     ) -> Option<Image> {
+        let alpha_type = alpha_type.into();
         Image::from_ptr(unsafe {
             sb::C_SkImages_DeferredFromEncodedData(
                 data.into().into_ptr(),
-                alpha_type
-                    .into()
-                    .map(|at| &at as *const _)
-                    .unwrap_or(ptr::null()),
+                alpha_type.as_ref().map_or(ptr::null(), ptr::from_ref),
             )
         })
     }

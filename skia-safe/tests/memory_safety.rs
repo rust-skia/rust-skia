@@ -11,10 +11,10 @@ use skia_safe::vertices::{self, BuilderFlags, VertexMode};
 use skia_safe::yuva_info::{PlaneConfig, Subsampling};
 use skia_safe::yuva_pixmap_info::DataType;
 use skia_safe::{
-    AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, Data, ImageInfo, Matrix, NotWritable,
-    Path, PathBuilder, PathContourIter, PathIter, PathVerb, PictureRecorder, Pixmap, Point,
-    ReadPixelsError, Rect, SamplingOptions, Surface, Vertices, YUVAInfo, YUVAPixmapInfo,
-    YUVAPixmaps, YUVColorSpace, meshes, path, surfaces,
+    AlphaType, Bitmap, Canvas, Color, Color4f, ColorType, Data, EncodedImageFormat, ImageInfo,
+    Matrix, NotWritable, Path, PathBuilder, PathContourIter, PathIter, PathVerb, PictureRecorder,
+    Pixmap, Point, ReadPixelsError, Rect, SamplingOptions, Surface, Vertices, YUVAInfo,
+    YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, images, meshes, path, surfaces,
 };
 #[cfg(any(feature = "pdf", feature = "textlayout"))]
 use skia_safe::{Font, FontMgr, FontStyle};
@@ -74,6 +74,19 @@ fn copied_yuva_pixmaps_are_zeroed_between_the_rows() {
     for plane in copy.planes() {
         assert!(plane.bytes().unwrap().iter().all(|byte| *byte == 0));
     }
+}
+
+#[test]
+fn a_deferred_image_gets_the_requested_alpha_type() {
+    let png = surface(Color::TRANSPARENT)
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, None)
+        .unwrap();
+    for alpha_type in [AlphaType::Premul, AlphaType::Unpremul] {
+        let image = images::deferred_from_encoded_data(png.clone(), alpha_type).unwrap();
+        assert_eq!(image.alpha_type(), alpha_type);
+    }
+    assert!(images::deferred_from_encoded_data(png, AlphaType::Opaque).is_none());
 }
 
 /// A bitmap has a size before it has pixels.
