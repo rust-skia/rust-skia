@@ -95,7 +95,7 @@ pub use bitmap::*;
 pub use blend_mode::*;
 pub use blender::*;
 pub use blur_types::*;
-pub use canvas::{AutoCanvasRestore, Canvas, OwnedCanvas};
+pub use canvas::{AutoCanvasRestore, Canvas, OwnedCanvas, PixmapView};
 pub use clip_op::*;
 pub use color::*;
 pub use color_filter::{ColorFilter, color_filters};

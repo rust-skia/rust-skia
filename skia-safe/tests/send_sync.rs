@@ -43,7 +43,9 @@ mod core {
     assert_not_impl_any!(Bitmap: Send, Sync);
     assert_impl_all!(Blender: Send, Sync);
     assert_not_impl_any!(Canvas: Send, Sync);
-    assert_impl_all!(canvas::TopLayerPixels: Send, Sync);
+    // Both unlock their canvas when they are dropped, which would be a data race on another thread.
+    assert_not_impl_any!(canvas::TopLayerPixels: Send, Sync);
+    assert_not_impl_any!(PixmapView: Send, Sync);
     assert_impl_all!(canvas::GlyphPositions: Send, Sync);
     assert_not_impl_any!(OwnedCanvas: Send, Sync);
     assert_impl_all!(Color: Send, Sync);
@@ -137,6 +139,7 @@ mod core {
     assert_not_impl_any!(PixmapRef: Send, Sync);
     // Only shared access to the pixels is allowed.
     assert_not_impl_any!(PixmapRef: std::ops::DerefMut);
+    assert_not_impl_any!(PixmapView: std::ops::DerefMut);
 
     assert_not_impl_any!(dyn Recorder: Send, Sync);
     assert_not_impl_any!(RecorderRef<'static>: Send, Sync);

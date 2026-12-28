@@ -4531,6 +4531,11 @@ public:
         m_onDrawAnnotation(onDrawAnnotation)
     {}
 
+    SkCanvas *target() const {
+        // `SkPaintFilterCanvas` forwards to exactly one canvas.
+        return this->fList[0];
+    }
+
 protected:
     bool onFilter(SkPaint &paint) const override {
         return (this->m_onFilter)(this->m_filter, &paint);
@@ -4550,6 +4555,11 @@ extern "C" SkCanvas* C_RustPaintFilterCanvas_new(
     void (*onDrawAnnotation)(void *, const SkRect *, const char *, SkData *)
 ) {
     return new RustPaintFilterCanvas(target, filter, onFilter, onDrawAnnotation);
+}
+
+// `self` must have been created by `C_RustPaintFilterCanvas_new`.
+extern "C" SkCanvas* C_RustPaintFilterCanvas_target(const SkCanvas *self) {
+    return static_cast<const RustPaintFilterCanvas *>(self)->target();
 }
 
 //

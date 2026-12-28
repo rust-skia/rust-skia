@@ -6,8 +6,9 @@ use std::mem::ManuallyDrop;
 use std::ops::Deref;
 use std::ptr;
 
-use skia_bindings::{self as sb, SkData, SkPaint, SkRect};
+use skia_bindings::{self as sb, SkCanvas, SkData, SkPaint, SkRect};
 
+use crate::pixel_views;
 use crate::prelude::*;
 use crate::{Canvas, Data, OwnedCanvas, Paint, Rect};
 
@@ -64,12 +65,26 @@ impl<F: Fn(&mut Paint) -> bool> PaintFilter for F {
 ///   being filtered.
 /// - Saves that are still open when the canvas is dropped stay on the target, because the canvas
 ///   detaches from the target before it restores them.
+/// - A view of the pixels locks the target, whether it is opened through this canvas or through the
+///   target. The process aborts if the filter leaves a view open when it returns.
 pub struct PaintFilterCanvas<'a, F: PaintFilter + 'a> {
     canvas: ManuallyDrop<OwnedCanvas<'a>>,
-    // The native canvas keeps a pointer to the filter, so the filter lives on the heap, where its
-    // address stays the same when the `PaintFilterCanvas` moves. A `Box` would invalidate that
-    // pointer, because moving a `Box` asserts unique access to its contents.
-    filter: ptr::NonNull<F>,
+    // C++ keeps a pointer to this, so its address must never change. A `Box` would break that.
+    callbacks: ptr::NonNull<Callbacks<F>>,
+}
+
+/// The data that the native canvas passes to the trampolines.
+struct Callbacks<F> {
+    filter: F,
+    target: *mut SkCanvas,
+}
+
+impl<F> Callbacks<F> {
+    /// Runs `callback`, and panics if it leaves a view of the target's pixels open.
+    fn call<R>(&self, callback: impl FnOnce(&F) -> R) -> R {
+        // Skia draws only after the callback returned, so the callback may view the pixels.
+        unsafe { pixel_views::unlocked(self.target, || callback(&self.filter)) }
+    }
 }
 
 // `PaintFilterCanvas` is neither `Send` nor `Sync`, because it borrows the target `Canvas`, which
@@ -79,24 +94,28 @@ impl<'a, F: PaintFilter + 'a> PaintFilterCanvas<'a, F> {
     /// The new [`PaintFilterCanvas`] is configured for forwarding to the specified canvas. Also
     /// copies the target canvas matrix and clip bounds.
     pub fn new(target: &'a Canvas, filter: F) -> Self {
-        let filter = ptr::NonNull::new(Box::into_raw(Box::new(filter))).unwrap();
+        let target = target.lock().ptr();
+        let callbacks = Box::new(Callbacks { filter, target });
+        let callbacks = ptr::NonNull::new(Box::into_raw(callbacks)).unwrap();
         let native = unsafe {
-            sb::C_RustPaintFilterCanvas_new(
-                target.native_ptr(),
-                filter.as_ptr().cast(),
+            let native = sb::C_RustPaintFilterCanvas_new(
+                target,
+                callbacks.as_ptr().cast(),
                 Some(on_filter_trampoline::<F>),
                 Some(on_draw_annotation_trampoline::<F>),
-            )
+            );
+            pixel_views::count_in_target(native);
+            native
         };
         Self {
             canvas: ManuallyDrop::new(Canvas::own_from_native_ptr(native).unwrap()),
-            filter,
+            callbacks,
         }
     }
 
     /// Returns the filter that every paint is passed through.
     pub fn filter(&self) -> &F {
-        unsafe { self.filter.as_ref() }
+        &unsafe { self.callbacks.as_ref() }.filter
     }
 }
 
@@ -106,7 +125,7 @@ impl<F: PaintFilter> Drop for PaintFilterCanvas<'_, F> {
     fn drop(&mut self) {
         unsafe {
             ManuallyDrop::drop(&mut self.canvas);
-            drop(Box::from_raw(self.filter.as_ptr()));
+            drop(Box::from_raw(self.callbacks.as_ptr()));
         }
     }
 }
@@ -128,26 +147,27 @@ impl<F: PaintFilter> fmt::Debug for PaintFilterCanvas<'_, F> {
 }
 
 unsafe extern "C" fn on_filter_trampoline<F: PaintFilter>(
-    filter: *mut c_void,
+    callbacks: *mut c_void,
     paint: *mut SkPaint,
 ) -> bool {
-    let filter = unsafe { &*(filter as *const F) };
+    let callbacks = unsafe { &*(callbacks as *const Callbacks<F>) };
     let paint = Paint::from_native_ref_mut(unsafe { &mut *paint });
-    filter.on_filter(paint)
+    callbacks.call(|filter| filter.on_filter(paint))
 }
 
 unsafe extern "C" fn on_draw_annotation_trampoline<F: PaintFilter>(
-    filter: *mut c_void,
+    callbacks: *mut c_void,
     rect: *const SkRect,
     key: *const c_char,
     value: *mut SkData,
 ) {
-    let filter = unsafe { &*(filter as *const F) };
+    let callbacks = unsafe { &*(callbacks as *const Callbacks<F>) };
     let rect = Rect::from_native_ref(unsafe { &*rect });
     let key = unsafe { CStr::from_ptr(key) }.to_string_lossy();
     // Borrows the data, which the caller keeps alive for the call.
     let value = Data::from_unshared_ptr_ref(&value);
-    filter.on_draw_annotation(rect, &key, value.as_ref().map(|data| data.as_bytes()));
+    let value = value.as_ref().map(|data| data.as_bytes());
+    callbacks.call(|filter| filter.on_draw_annotation(rect, &key, value));
 }
 
 #[cfg(test)]

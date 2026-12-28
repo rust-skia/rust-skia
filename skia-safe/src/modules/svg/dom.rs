@@ -98,7 +98,7 @@ impl Dom {
         #[cfg(all(feature = "embed-icudtl", feature = "textlayout"))]
         crate::icu::init();
 
-        unsafe { sb::SkSVGDOM::render(self.native() as &_, canvas.native_ptr()) }
+        unsafe { sb::SkSVGDOM::render(self.native() as &_, canvas.lock().ptr()) }
     }
 
     /// Specify a "container size" for the SVG dom.

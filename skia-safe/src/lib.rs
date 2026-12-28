@@ -132,6 +132,7 @@ pub mod gpu;
 mod interop;
 mod modules;
 mod pathops;
+mod pixel_views;
 mod prelude;
 pub(crate) mod private;
 pub mod skottie;
