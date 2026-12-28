@@ -141,7 +141,17 @@ pub fn wrap_backend_render_target(
 /// The returned [`gpu::BackendTexture`] should be discarded if the [`Surface`] is drawn to or deleted.
 ///
 /// Returns: GPU texture reference; `None` on failure
-pub fn get_backend_texture(
+///
+/// # Safety
+///
+/// The surface keeps the ownership of the texture. The returned [`gpu::BackendTexture`], its clones,
+/// and surfaces and images that wrap it must not be used after `surface` and its clones are dropped,
+/// or after the surface is drawn to. On Vulkan the handle does not keep the texture alive, and
+/// drawing to a surface that has a snapshot can move the surface to another texture.
+///
+/// The texture must not be freed or given away, for example with
+/// [`gpu::images::adopt_texture_from`] or [`gpu::DirectContext::delete_backend_texture`].
+pub unsafe fn get_backend_texture(
     surface: &mut Surface,
     handle_access: BackendHandleAccess,
 ) -> Option<gpu::BackendTexture> {
@@ -158,7 +168,14 @@ pub fn get_backend_texture(
 /// or deleted.
 ///
 /// Returns: GPU render target reference; `None` on failure
-pub fn get_backend_render_target(
+///
+/// # Safety
+///
+/// The surface keeps the ownership of the render target. The returned [`gpu::BackendRenderTarget`],
+/// its clones, and surfaces that wrap it must not be used after `surface` and its clones are dropped,
+/// or after the surface is drawn to. On Vulkan the handle does not keep the image alive, and drawing
+/// to a surface that has a snapshot can move the surface to another image.
+pub unsafe fn get_backend_render_target(
     surface: &mut Surface,
     handle_access: BackendHandleAccess,
 ) -> Option<gpu::BackendRenderTarget> {

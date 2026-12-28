@@ -125,9 +125,18 @@ impl Context {
     /// [`crate::gpu::BackendApi`] of the [`Context`] then nothing happens.
     ///
     /// Otherwise this will delete/release the backend object that is wrapped in the
-    /// [`BackendTexture`]. The [`BackendTexture`] will be reset to an invalid state and should not
-    /// be used again.
-    pub fn delete_backend_texture(&mut self, texture: &BackendTexture) {
+    /// [`BackendTexture`].
+    ///
+    /// # Safety
+    ///
+    /// The caller must own the texture, and it must come from the 3D API device of this context. A
+    /// texture that was already deleted, or that another party releases, would be freed twice. On
+    /// Metal the call releases one reference, which the handle does not hold itself.
+    ///
+    /// The GPU must have finished all work that uses the texture. `texture`, its copies, and the
+    /// surfaces and images that wrap it must not be used afterwards. `texture` still reports to be
+    /// valid.
+    pub unsafe fn delete_backend_texture(&mut self, texture: &BackendTexture) {
         unsafe {
             sb::C_Context_deleteBackendTexture(self.native_ptr(), texture.native());
         }

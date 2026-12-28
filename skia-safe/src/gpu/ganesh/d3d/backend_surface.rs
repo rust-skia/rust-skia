@@ -28,7 +28,16 @@ pub mod backend_textures {
         prelude::*,
     };
 
-    pub fn make_d3d(
+    /// Creates a [`BackendTexture`] for the Direct3D resource in `d3d_info`.
+    ///
+    /// The returned handle holds a reference to the resource.
+    ///
+    /// # Safety
+    ///
+    /// The resource must come from the device of the context that the returned handle is used with,
+    /// and must have the given size. `d3d_info` must describe the resource as it was created, and its
+    /// current state.
+    pub unsafe fn make_d3d(
         (width, height): (i32, i32),
         d3d_info: &d3d::TextureResourceInfo,
         label: impl AsRef<str>,
@@ -82,7 +91,16 @@ pub mod backend_render_targets {
         prelude::*,
     };
 
-    pub fn make_d3d(
+    /// Creates a [`BackendRenderTarget`] for the Direct3D resource in `d3d_info`.
+    ///
+    /// The returned handle holds a reference to the resource.
+    ///
+    /// # Safety
+    ///
+    /// The resource must come from the device of the context that the returned handle is used with,
+    /// and must have the given size. `d3d_info` must describe the resource as it was created, and its
+    /// current state.
+    pub unsafe fn make_d3d(
         (width, height): (i32, i32),
         d3d_info: &d3d::TextureResourceInfo,
     ) -> BackendRenderTarget {

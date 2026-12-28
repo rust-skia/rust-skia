@@ -758,7 +758,16 @@ impl DirectContext {
     /// before deleting the context used to create them. If the backend is Vulkan, the textures
     /// must be deleted before abandoning the context as well. Additionally, clients should only
     /// delete these objects on the thread for which that context is active.
-    pub fn delete_backend_texture(&mut self, texture: &BackendTexture) {
+    ///
+    /// # Safety
+    ///
+    /// The caller must own the texture, and it must come from the 3D API device of this context. A
+    /// texture that Skia owns, that was already deleted, or that an image adopted with
+    /// [`crate::gpu::images::adopt_texture_from`] would be freed twice.
+    ///
+    /// The GPU must have finished all work that uses the texture. `texture`, its clones, and the
+    /// surfaces and images that wrap it must not be used afterwards.
+    pub unsafe fn delete_backend_texture(&mut self, texture: &BackendTexture) {
         unsafe { self.native_mut().deleteBackendTexture(texture.native()) }
     }
 

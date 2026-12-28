@@ -115,6 +115,10 @@ impl<'a> BackendContextBuilder<'a> {
     /// returned. Every structure in the `pNext` chain of the device features must outlive it as
     /// well. The device features must be the features enabled when `device` was created, because
     /// Skia uses every feature they list.
+    ///
+    /// The Vulkan objects must also outlive every context made from the returned `BackendContext`,
+    /// and everything made from such a context. Drop the images and surfaces of a Graphite context
+    /// before the context, because freeing their textures uses it.
     pub unsafe fn build(self) -> BackendContext<'a> {
         let instance_extensions: Vec<&str> = self
             .instance_extensions

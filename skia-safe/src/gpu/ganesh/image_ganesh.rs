@@ -23,7 +23,16 @@ use crate::{ImageInfo, Surface, YUVAInfo, YUVAPixmaps};
 /// * `color_space` - range of colors; may be `None`
 ///
 /// Returns: created [`Image`], or `None`
-pub fn adopt_texture_from(
+///
+/// # Safety
+///
+/// The caller must own the texture, and it must come from the 3D API device of `context`. The image
+/// takes over the ownership and frees the texture. Adopting it a second time, or deleting it with
+/// [`DirectContext::delete_backend_texture`] or the 3D API, would free it twice.
+///
+/// `backend_texture`, its clones, and other surfaces and images that wrap the texture must not be
+/// used after the returned image and its clones are dropped.
+pub unsafe fn adopt_texture_from(
     context: &mut RecordingContext,
     backend_texture: &BackendTexture,
     texture_origin: SurfaceOrigin,
@@ -273,7 +282,16 @@ pub fn texture_from_yuva_textures(
 /// * `origin` - Will be set to the origin orientation of the image if non-null.
 ///
 /// Returns: `None` if a Ganesh backend texture cannot be retrieved.
-pub fn get_backend_texture_from_image(
+///
+/// # Safety
+///
+/// The image keeps the ownership of the texture. The returned [`BackendTexture`], its clones, and
+/// surfaces and images that wrap it must not be used after `image` and its clones are dropped. On
+/// Vulkan the handle does not keep the texture alive.
+///
+/// The texture must not be freed or given away, for example with [`adopt_texture_from`] or
+/// [`DirectContext::delete_backend_texture`].
+pub unsafe fn get_backend_texture_from_image(
     image: &Image,
     flush_pending_gr_context_io: bool,
 ) -> Option<(BackendTexture, SurfaceOrigin)> {

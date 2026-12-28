@@ -28,7 +28,14 @@ pub mod backend_textures {
         prelude::*,
     };
 
-    #[allow(clippy::missing_safety_doc)]
+    /// Creates a [`BackendTexture`] for the Metal texture in `mtl_info`.
+    ///
+    /// The returned handle retains the Metal texture.
+    ///
+    /// # Safety
+    ///
+    /// The Metal texture must come from the device of the context that the returned handle is used
+    /// with, and must have the given size.
     pub unsafe fn make_mtl(
         (width, height): (i32, i32),
         mipmapped: gpu::Mipmapped,
@@ -67,7 +74,15 @@ pub mod backend_render_targets {
         prelude::*,
     };
 
-    pub fn make_mtl(
+    /// Creates a [`BackendRenderTarget`] for the Metal texture in `mtl_info`.
+    ///
+    /// The returned handle retains the Metal texture.
+    ///
+    /// # Safety
+    ///
+    /// The Metal texture must come from the device of the context that the returned handle is used
+    /// with, and must have the given size.
+    pub unsafe fn make_mtl(
         (width, height): (i32, i32),
         mtl_info: &mtl::TextureInfo,
     ) -> BackendRenderTarget {

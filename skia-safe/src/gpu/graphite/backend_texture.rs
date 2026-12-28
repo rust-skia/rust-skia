@@ -6,6 +6,9 @@ use super::TextureInfo;
 use crate::gpu::BackendApi;
 use crate::{ISize, prelude::*};
 
+/// A handle to a texture of the 3D API.
+///
+/// It does not keep the texture alive. Whoever created the texture must free it after the last use.
 pub type BackendTexture = Handle<sb::skgpu_graphite_BackendTexture>;
 
 impl NativeDrop for sb::skgpu_graphite_BackendTexture {

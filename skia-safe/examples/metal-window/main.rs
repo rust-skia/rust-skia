@@ -76,10 +76,12 @@ fn main() {
                                 )
                             };
 
-                            let backend_render_target = backend_render_targets::make_mtl(
-                                (drawable_width as i32, drawable_height as i32),
-                                &texture_info,
-                            );
+                            let backend_render_target = unsafe {
+                                backend_render_targets::make_mtl(
+                                    (drawable_width as i32, drawable_height as i32),
+                                    &texture_info,
+                                )
+                            };
 
                             gpu::surfaces::wrap_backend_render_target(
                                 &mut context.skia,

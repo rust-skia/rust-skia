@@ -37,7 +37,13 @@ pub mod backend_textures {
         prelude::*,
     };
 
-    #[allow(clippy::missing_safety_doc)]
+    /// Creates a [`BackendTexture`] for the OpenGL texture that `gl_info` describes.
+    ///
+    /// # Safety
+    ///
+    /// `gl_info` must describe a texture of the OpenGL context that the returned handle is used with.
+    /// The texture must not be deleted before the handle, its clones, and the surfaces and images
+    /// that wrap them are dropped.
     pub unsafe fn make_gl(
         (width, height): (i32, i32),
         mipmapped: Mipmapped,
