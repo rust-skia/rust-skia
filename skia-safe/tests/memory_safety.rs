@@ -5,13 +5,14 @@
 
 use std::hint;
 
-#[cfg(any(feature = "pdf", feature = "textlayout"))]
-use skia_safe::FontMgr;
 use skia_safe::yuva_info::{PlaneConfig, Subsampling};
 use skia_safe::yuva_pixmap_info::DataType;
 use skia_safe::{
-    Color, Path, Rect, Surface, YUVAInfo, YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace, surfaces,
+    Color, Path, Point, Rect, Surface, YUVAInfo, YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace,
+    surfaces,
 };
+#[cfg(any(feature = "pdf", feature = "textlayout"))]
+use skia_safe::{Font, FontMgr, FontStyle};
 
 #[test]
 fn allocated_yuva_pixmaps_are_zeroed() {
@@ -53,6 +54,43 @@ fn copied_yuva_pixmaps_are_zeroed_between_the_rows() {
     for plane in copy.planes() {
         assert!(plane.bytes().unwrap().iter().all(|byte| *byte == 0));
     }
+}
+
+/// Drawn into a PDF, such a cluster would make Skia read memory outside of the text.
+#[cfg(any(feature = "pdf", feature = "textlayout"))]
+#[test]
+#[should_panic(expected = "a cluster is past the end of the text")]
+fn glyphs_cannot_be_drawn_with_a_cluster_past_the_text() {
+    let font = font();
+    surfaces::raster_n32_premul((10, 10))
+        .unwrap()
+        .canvas()
+        .draw_glyphs_utf8(
+            &font.str_to_glyphs_vec("ab"),
+            &[Point::new(0.0, 0.0), Point::new(10.0, 0.0)],
+            &[0, 3],
+            "ab",
+            (0, 0),
+            &font,
+            &skia_safe::Paint::default(),
+        );
+}
+
+/// The clusters are written after the run was allocated, so only `make()` can check them.
+#[cfg(any(feature = "pdf", feature = "textlayout"))]
+#[test]
+fn a_text_blob_has_no_cluster_past_its_text() {
+    let make = |last_cluster| {
+        let font = font();
+        let mut builder = skia_safe::TextBlobBuilder::new();
+        let (glyphs, text, clusters) = builder.alloc_run_text(&font, 2, (0, 0), 2, None);
+        glyphs.copy_from_slice(&font.str_to_glyphs_vec("ab"));
+        text.copy_from_slice(b"ab");
+        clusters.copy_from_slice(&[0, last_cluster]);
+        builder.make()
+    };
+    assert!(make(2).is_some());
+    assert!(make(3).is_none());
 }
 
 /// These types are not trivial in C++, so passing them by value from Rust breaks the ABI.
@@ -182,4 +220,12 @@ fn surface(color: Color) -> Surface {
     let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
     surface.canvas().clear(color);
     surface
+}
+
+#[cfg(any(feature = "pdf", feature = "textlayout"))]
+fn font() -> Font {
+    let typeface = FontMgr::new()
+        .legacy_make_typeface(None, FontStyle::default())
+        .unwrap();
+    Font::from_typeface(typeface, 20.0)
 }

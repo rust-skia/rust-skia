@@ -211,7 +211,9 @@ impl TextBlobBuilder {
 
     /// Returns a [`TextBlob`] built from runs of glyphs added by the builder. The returned
     /// [`TextBlob`] is immutable; it may be copied, but its contents may not be altered. Returns
-    /// `None` if no runs of glyphs were added by the builder.
+    /// `None` if no runs of glyphs were added by the builder, or if a cluster is past the end of the
+    /// text of its run, because Skia would read memory outside of the text when it draws the blob into
+    /// a PDF.
     ///
     /// Resets the text blob builder to its initial empty state, allowing it to be reused to build
     /// a new set of runs.

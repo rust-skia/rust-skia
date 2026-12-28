@@ -1869,6 +1869,10 @@ impl Canvas {
     /// - `origin`          the origin of all the positions
     /// - `font`            typeface, text size and so, used to describe the text
     /// - `paint`           blend, color, and so on, used to draw
+    ///
+    /// Panics if `positions` or `clusters` have another length than `glyphs`, or if a cluster is past
+    /// the end of `utf8_text`, because Skia would read memory outside of the text when it draws into a
+    /// PDF.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_glyphs_utf8(
         &self,
@@ -1887,6 +1891,10 @@ impl Canvas {
         assert_eq!(positions.len(), count);
         assert_eq!(clusters.len(), count);
         let utf8_text = utf8_text.as_ref().as_bytes();
+        assert!(
+            clusters.iter().all(|c| *c as usize <= utf8_text.len()),
+            "a cluster is past the end of the text"
+        );
         let origin = origin.into();
         unsafe {
             sb::C_SkCanvas_drawGlyphs2(

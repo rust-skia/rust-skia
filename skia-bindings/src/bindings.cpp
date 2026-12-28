@@ -129,6 +129,8 @@
 #include "include/utils/SkParsePath.h"
 #include "include/utils/SkShadowUtils.h"
 #include "include/utils/SkTextUtils.h"
+// for SkTextBlobRunIterator
+#include "src/core/SkTextBlobPriv.h"
 
 extern "C" void C_Bindings_Types(Sink<bool>) {}
 
@@ -2140,7 +2142,19 @@ extern "C" void C_SkTextBlobBuilder_destruct(SkTextBlobBuilder* self) {
 }
 
 extern "C" SkTextBlob* C_SkTextBlobBuilder_make(SkTextBlobBuilder* self) {
-    return self->make().release();
+    auto blob = self->make();
+    if (!blob) return nullptr;
+
+    // When the blob is drawn into a PDF, Skia uses the clusters as offsets into the text without a
+    // check, so a cluster past the end would make it read memory outside of the text.
+    for (SkTextBlobRunIterator it(blob.get()); !it.done(); it.next()) {
+        const uint32_t* clusters = it.clusters();
+        if (!clusters) continue;
+        for (uint32_t i = 0; i < it.glyphCount(); ++i) {
+            if (clusters[i] > it.textSize()) return nullptr;
+        }
+    }
+    return blob.release();
 }
 
 //
