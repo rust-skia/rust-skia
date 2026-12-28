@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        features: ["", "gl", "textlayout", "ganesh,metal", "ganesh,vulkan", "graphite,metal", "ganesh,gl,metal", "ganesh,gl,textlayout", "ganesh,metal,textlayout", "ganesh,textlayout,vulkan", "svg,textlayout,webp", "ganesh,gl,metal,textlayout", "ganesh,gl,textlayout,vulkan", "ganesh,gl,metal,svg,textlayout", "ganesh,gl,svg,textlayout,vulkan", "ganesh,metal,svg,textlayout,webp"]
+        features: ["", "gl", "textlayout", "ganesh,metal", "ganesh,vulkan", "graphite,metal", "ganesh,gl,metal", "ganesh,gl,textlayout", "ganesh,metal,textlayout", "ganesh,textlayout,vulkan", "svg,textlayout,webp", "ganesh,gl,metal,textlayout", "ganesh,gl,textlayout,vulkan", "gl,skottie,svg,textlayout", "ganesh,gl,metal,svg,textlayout", "ganesh,gl,svg,textlayout,vulkan", "ganesh,metal,svg,textlayout,webp"]
         target: ["aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-apple-ios", "aarch64-apple-ios-sim", "x86_64-apple-ios"]
         include:
           - target: aarch64-apple-darwin
