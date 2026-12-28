@@ -217,16 +217,17 @@ impl FontCollection {
         unsafe { sb::C_FontCollection_fontFallbackEnabled(self.native()) }
     }
 
-    pub fn paragraph_cache(&self) -> &ParagraphCache {
-        ParagraphCache::from_native_ref(unsafe {
-            &*sb::C_FontCollection_paragraphCache(self.native_mut_force())
-        })
+    /// Returns the cache of laid out paragraphs that belongs to this collection.
+    pub fn paragraph_cache(&self) -> ParagraphCache<'_> {
+        unsafe {
+            ParagraphCache::from_ptr(sb::C_FontCollection_paragraphCache(self.native_mut_force()))
+        }
     }
 
-    pub fn paragraph_cache_mut(&mut self) -> &mut ParagraphCache {
-        ParagraphCache::from_native_ref_mut(unsafe {
-            &mut *sb::C_FontCollection_paragraphCache(self.native_mut())
-        })
+    /// Returns the cache of laid out paragraphs that belongs to this collection, borrowing the
+    /// collection mutably.
+    pub fn paragraph_cache_mut(&mut self) -> ParagraphCache<'_> {
+        unsafe { ParagraphCache::from_ptr(sb::C_FontCollection_paragraphCache(self.native_mut())) }
     }
 
     pub fn clear_caches(&mut self) {

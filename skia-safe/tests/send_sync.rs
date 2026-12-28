@@ -360,8 +360,8 @@ mod textlayout {
 
     // RC _and_ mutable, forbid shared mutability.
     assert_not_impl_any!(FontCollection: Send, Sync);
-    // ParagraphCache seems to be fully thread safe, but I don't think it is itself meant to be shared between threads.
-    assert_not_impl_any!(ParagraphCache: Send, Sync);
+    // It borrows from a FontCollection, and its functions `turn_on` and `count` don't lock the cache.
+    assert_not_impl_any!(ParagraphCache<'static>: Send, Sync);
     assert_not_impl_any!(Paragraph: Send, Sync);
     assert_impl_all!(paragraph::GlyphInfo: Send, Sync);
     assert_impl_all!(paragraph::FontInfo: Send, Sync);
