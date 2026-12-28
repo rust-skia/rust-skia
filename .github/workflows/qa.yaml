@@ -40,6 +40,28 @@ jobs:
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         just check-workflows
 
+  memory-safety:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/pragmatrix/rust-skia-linux:latest
+    steps:
+    - uses: actions/checkout@v3
+      with:
+        submodules: true
+    - name: Fix git dubious ownership errors when synchronizing Skia dependencies
+      run: |
+        git config --global --add safe.directory '*'
+    - name: Install Rust
+      run: |
+        rustup update stable
+        rustup default stable
+    - name: Install Valgrind
+      run: |
+        apt-get update
+        apt-get install -y valgrind
+    - name: Run the memory safety tests under Valgrind
+      run: |
+        just test-valgrind
+
   audit:
     runs-on: ubuntu-24.04
     steps:

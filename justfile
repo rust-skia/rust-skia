@@ -211,6 +211,15 @@ test-macos:
     cargo test -p skia-safe --features "all-macos,ureq" --tests
     cargo build -p skia-safe --features "all-macos,ureq" --examples
 
+# A test for a use after free or an access out of bounds can pass by luck, because the freed or foreign
+# memory often still holds plausible values. Valgrind reports the access itself. Reports about
+# uninitialized values are off, because Skia's vectorized code reads them on purpose.
+# Run the memory safety tests under Valgrind. This needs x86-64 Linux.
+test-valgrind:
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="valgrind --error-exitcode=1 --undef-value-errors=no" \
+    cargo test --target x86_64-unknown-linux-gnu -p skia-safe --features "ganesh,gl,svg,textlayout" \
+        --test memory_safety --test pixel_views
+
 # The build finds the WASI SDK at `WASI_SDK_PATH`, or else at `/opt/wasi-sdk`.
 # Build `wasm-wgpu-example` with the feature `full`, in release or debug, into its `web/pkg`.
 wasm-example profile="release":
