@@ -181,7 +181,8 @@ The run iterators and `TextBlobBuilderRunHandler` borrow the text they were crea
 `Shaper::shape_with_iterators()` panics if an iterator has another length than the text.
 `FontRunIterator::current_font()` returns `None` before the first run.
 
-- **Without it:** Skia read behind the end of the shorter text.
+- **Without it:** Skia read behind the end of the shorter text if the language iterator had the wrong
+  length. With the other iterators, the result was wrong.
 - **Cost:** a comparison of the lengths per call.
 
 ### A decode in several steps is an object of its own
@@ -226,8 +227,9 @@ documents borrow from the object they belong to. The infos that `Paragraph::visi
 if a contour does not start with a move.
 `Vertices::new_copy()` and `vertices::Builder::detach()` return `None` if an index refers to no vertex.
 
-- **Without it:** Skia read behind the end of the points or vertices. For conic weights and contours, it
-  ended the process.
+- **Without it:** `PathIter` read behind the end of the points, and a draw read behind the end of the
+  vertices of a builder. `PathContourIter` ended the process, and `Vertices::new_copy()` used the last
+  vertex for an invalid index.
 - **Cost:** an `unwrap()`, if you know that the input is valid.
 
 ### Reading pixels accepts only pixel types

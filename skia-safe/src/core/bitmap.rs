@@ -243,8 +243,7 @@ impl Bitmap {
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Bitmap_setImmutable>
     pub fn set_immutable(&mut self) {
-        // Once the flag is set, an image on another thread can read it, so setting it again would be
-        // a data race.
+        // An image on another thread may be reading the flag, so it must not be written again.
         if self.is_immutable() {
             return;
         }

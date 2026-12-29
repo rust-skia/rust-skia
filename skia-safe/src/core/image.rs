@@ -1173,7 +1173,7 @@ impl Image {
         sampling: impl Into<SamplingOptions>,
         caching_hint: impl Into<Option<CachingHint>>,
     ) -> bool {
-        // Skia would write to a null address.
+        // An empty `Pixmap` has no memory to write to.
         if dst.addr().is_null() {
             return false;
         }

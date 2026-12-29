@@ -53,7 +53,7 @@ correctly, so its code can serve as the fix.
 1. `ExtendedVisitorInfo::utf8Starts` is documented to have `count + 1` values. For every run but the first
    of a paragraph, the function copies only `count` values, and the visitor reads past the end of the copy.
 2. On a line that starts in the middle of a run, `utf8Starts` points to the clusters of the start of the
-   run, because `context.pos` is not added.
+   run, because `context.pos` is not added. The visitor gets wrong values, but doesn't read past the end.
 3. `count` is an `int`, but the value is cut to 16 bits with `SkToS16()`. A run with 40,000 glyphs gets a
    negative count.
 

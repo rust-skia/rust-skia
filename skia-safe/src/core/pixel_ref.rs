@@ -71,8 +71,7 @@ impl PixelRef {
     /// for the lifetime of the pixel ref. This state can be set on a pixel ref, but it cannot be
     /// cleared once it is set.
     pub fn set_immutable(&mut self) {
-        // An `Image` that shares the pixels can read the flag on another thread, even though a
-        // `PixelRef` never leaves its own. So a flag that is set must not be written again.
+        // An image on another thread may be reading the flag, so it must not be written again.
         if self.is_immutable() {
             return;
         }

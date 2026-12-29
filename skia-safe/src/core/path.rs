@@ -1052,8 +1052,7 @@ impl Path {
 pub struct Iter<'a> {
     iter: SkPath_Iter,
     /// The weight of the conic that [`Iter::next()`] returned last, `None` for any other verb.
-    // Skia's iterator can't be asked for it later, because it doesn't tell whether its last verb was
-    // a conic, and without one, its pointer to the weight is invalid.
+    // Kept here, because asking Skia for the weight after another verb reads invalid memory.
     conic_weight: Option<scalar>,
     // The native iterator reads the points of the path.
     pd: PhantomData<&'a Path>,
