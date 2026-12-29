@@ -559,7 +559,22 @@ extern "C" SkImage* C_SkImages_RasterFromData(const SkImageInfo* info, SkData* p
 }
 
 extern "C" SkImage* C_SkImages_MakeWithFilter(SkImage* image, const SkImageFilter* imageFilter, const SkIRect* subset, const SkIRect* clipBounds, SkIRect* outSubset, SkIPoint* offset) {
-    return SkImages::MakeWithFilter(sk_sp(image), imageFilter, *subset, *clipBounds, outSubset, offset).release();
+    sk_sp<SkImage> filtered = SkImages::MakeWithFilter(sk_sp(image), imageFilter, *subset, *clipBounds, outSubset, offset);
+    if (!filtered) {
+        // The filter has no result, for example because `subset` is not inside of the image.
+        return nullptr;
+    }
+
+    // A filter can pass on the pixels of a surface's snapshot. The surface draws into them again once
+    // the snapshot is gone, which would change the filtered image, too. So pixels that can change are
+    // copied. `asLegacyBitmap()` tells them apart, because it shares only pixels that never change.
+    SkPixmap pixels;
+    filtered->peekPixels(&pixels); // Always succeeds, because this filters on the CPU.
+    SkBitmap unchanging;
+    if (filtered->asLegacyBitmap(&unchanging) && unchanging.getPixels() == pixels.addr()) {
+        return filtered.release();
+    }
+    return SkImages::RasterFromPixmapCopy(pixels).release();
 }
 
 extern "C" SkShader* C_SkImage_makeShader(

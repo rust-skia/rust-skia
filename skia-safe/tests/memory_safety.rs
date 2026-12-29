@@ -198,6 +198,23 @@ fn a_recorded_surface_draw_does_not_change_with_the_surface() {
     assert_eq!(color, Color::RED);
 }
 
+/// An image is `Send`, so a draw into the surface must not reach the pixels of its filtered snapshot.
+#[test]
+fn a_filtered_snapshot_does_not_change_with_the_surface() {
+    let mut source = surface(Color::RED);
+    let snapshot = source.image_snapshot();
+    let bounds = snapshot.bounds();
+    let keep_all = image_filters::crop(Rect::from(bounds), None, None).unwrap();
+    let (filtered, ..) = images::make_with_filter(&snapshot, &keep_all, bounds, bounds).unwrap();
+
+    // The surface owns its pixels again and draws into them without a copy.
+    drop(snapshot);
+    source.canvas().clear(Color::BLUE);
+
+    let color = filtered.peek_pixels().unwrap().get_color((0, 0));
+    assert_eq!(color, Color::RED);
+}
+
 /// Drawn into a PDF, such a cluster would make Skia read memory outside of the text.
 #[cfg(any(feature = "pdf", feature = "textlayout"))]
 #[test]

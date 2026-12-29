@@ -133,9 +133,14 @@ thread, this is also a data race.
   1. Clear the surface to red, and call `makeImageSnapshot()`.
   2. Call `surface->draw()` with the canvas of an `SkPictureRecorder`, and finish the picture.
   3. Release the snapshot, clear the surface to blue, and draw the picture.
-- **Possible fix:** draw an image that keeps its pixels, such as the one from `makeTemporaryImage()`.
+- **Same cause:** `SkImages::MakeWithFilter()`. With a filter that passes its source on, such as a crop, the
+  filtered image shares the pixels of the snapshot, too.
+- **Possible fix:** draw an image that keeps its pixels, such as the one from `makeTemporaryImage()`. In
+  `MakeWithFilter()`, copy pixels that are temporarily immutable.
 - **What we do:** `Surface::draw()` in Rust draws the result of `makeTemporaryImage()` for raster surfaces.
-  The test is `a_recorded_surface_draw_does_not_change_with_the_surface`.
+  `C_SkImages_MakeWithFilter` copies the pixels if they can change. The tests are
+  `a_recorded_surface_draw_does_not_change_with_the_surface` and
+  `a_filtered_snapshot_does_not_change_with_the_surface`.
 
 ## 7. `makeDeferredCanvas()` crashes for an invalid target
 

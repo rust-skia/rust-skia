@@ -243,8 +243,7 @@ pub mod images {
                 offset.native_mut(),
             ))
         }
-        .map(|i| (i, out_subset, offset));
-        None
+        .map(|i| (i, out_subset, offset))
     }
 }
 
