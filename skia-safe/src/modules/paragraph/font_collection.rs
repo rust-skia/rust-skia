@@ -224,10 +224,9 @@ impl FontCollection {
         }
     }
 
-    /// Returns the cache of laid out paragraphs that belongs to this collection, borrowing the
-    /// collection mutably.
+    #[deprecated(since = "0.159.0", note = "Use paragraph_cache()")]
     pub fn paragraph_cache_mut(&mut self) -> ParagraphCache<'_> {
-        unsafe { ParagraphCache::from_ptr(sb::C_FontCollection_paragraphCache(self.native_mut())) }
+        self.paragraph_cache()
     }
 
     pub fn clear_caches(&mut self) {
