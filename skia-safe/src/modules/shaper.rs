@@ -107,13 +107,13 @@ pub trait RunIterator {
     fn at_end(&self) -> bool;
 }
 
-impl<T> RunIterator for RefHandle<T>
+impl<N> RunIterator for TextRunIterator<'_, N>
 where
-    T: NativeDelete,
-    T: NativeBase<SkShaper_RunIterator>,
+    N: NativeDelete,
+    N: NativeBase<SkShaper_RunIterator>,
 {
     fn consume(&mut self) {
-        unsafe { sb::C_SkShaper_RunIterator_consume(self.native_ptr().cast()) }
+        unsafe { sb::C_SkShaper_RunIterator_consume(self.iterator.native_ptr().cast()) }
     }
 
     fn end_of_current_run(&self) -> usize {
@@ -125,75 +125,52 @@ where
     }
 }
 
-/// Defines a run iterator that wraps a native one and stays bound to the text it reads.
+/// A run iterator of Skia that stays bound to the text it reads.
 ///
 /// The native iterators keep a pointer to the text, so a [`RefHandle`] alone would let safe code
 /// use one after the text is gone.
-macro_rules! text_run_iterator {
-    ($(#[$attr:meta])* $name:ident, $native:ty) => {
-        $(#[$attr])*
-        pub struct $name<'a> {
-            iterator: RefHandle<$native>,
-            /// The length of the text in bytes, compared with the text to shape.
-            utf8_bytes: usize,
-            pd: PhantomData<&'a str>,
-        }
-
-        impl $name<'_> {
-            /// Wraps a native iterator over a text of `utf8_bytes`, or returns `None` if `ptr` is
-            /// null.
-            ///
-            /// # Safety
-            ///
-            /// The caller must own the iterator, and the text it reads must live for the lifetime
-            /// of the returned value. The iterator must have been created with `utf8_bytes`.
-            unsafe fn from_ptr(ptr: *mut $native, utf8_bytes: usize) -> Option<Self> {
-                RefHandle::from_ptr(ptr).map(|iterator| Self {
-                    iterator,
-                    utf8_bytes,
-                    pd: PhantomData,
-                })
-            }
-
-            fn native(&self) -> &$native {
-                self.iterator.native()
-            }
-
-            /// Returns the native iterator for shaping `utf8`.
-            ///
-            /// Panics if the iterator was created for a text of another length. A shaper takes the
-            /// ends of the runs from the iterators, so it would read past the end of `utf8`.
-            fn native_ptr_for(&mut self, utf8: &str) -> *mut $native {
-                assert_eq!(
-                    self.utf8_bytes,
-                    utf8.len(),
-                    "the run iterator was not created for the text to shape"
-                );
-                self.iterator.native_ptr()
-            }
-        }
-
-        impl RunIterator for $name<'_> {
-            fn consume(&mut self) {
-                self.iterator.consume()
-            }
-
-            fn end_of_current_run(&self) -> usize {
-                self.iterator.end_of_current_run()
-            }
-
-            fn at_end(&self) -> bool {
-                self.iterator.at_end()
-            }
-        }
-    };
+pub struct TextRunIterator<'a, N: NativeDelete> {
+    iterator: RefHandle<N>,
+    /// The length of the text in bytes, compared with the text to shape.
+    utf8_bytes: usize,
+    pd: PhantomData<&'a str>,
 }
 
-text_run_iterator!(
-    /// Splits a text into runs of equal fonts.
-    FontRunIterator,
-    SkShaper_FontRunIterator
-);
+impl<N: NativeDelete> TextRunIterator<'_, N> {
+    /// Wraps a native iterator over a text of `utf8_bytes`, or returns `None` if `ptr` is null.
+    ///
+    /// # Safety
+    ///
+    /// The caller must own the iterator, and the text it reads must live for the lifetime of the
+    /// returned value. The iterator must have been created with `utf8_bytes`.
+    unsafe fn from_ptr(ptr: *mut N, utf8_bytes: usize) -> Option<Self> {
+        RefHandle::from_ptr(ptr).map(|iterator| Self {
+            iterator,
+            utf8_bytes,
+            pd: PhantomData,
+        })
+    }
+
+    fn native(&self) -> &N {
+        self.iterator.native()
+    }
+
+    /// Returns the native iterator for shaping `utf8`.
+    ///
+    /// Panics if the iterator was created for a text of another length. A shaper takes the ends of
+    /// the runs from the iterators, so it would read past the end of `utf8`.
+    fn native_ptr_for(&mut self, utf8: &str) -> *mut N {
+        assert_eq!(
+            self.utf8_bytes,
+            utf8.len(),
+            "the run iterator was not created for the text to shape"
+        );
+        self.iterator.native_ptr()
+    }
+}
+
+/// Splits a text into runs of equal fonts.
+pub type FontRunIterator<'a> = TextRunIterator<'a, SkShaper_FontRunIterator>;
 
 impl NativeBase<SkShaper_RunIterator> for SkShaper_FontRunIterator {}
 
@@ -216,11 +193,11 @@ impl FontRunIterator<'_> {
     /// [`RunIterator::consume()`], because there is no current run.
     pub fn current_font(&self) -> Option<&Font> {
         // Before the first run, some iterators have no font, and C++ would dereference null.
-        if self.end_of_current_run() == 0 {
-            return None;
-        }
-        unsafe { sb::C_SkShaper_FontRunIterator_currentFont(self.native()).as_ref() }
-            .map(Font::from_native_ref)
+        (self.end_of_current_run() > 0).then(|| {
+            Font::from_native_ref(unsafe {
+                &*sb::C_SkShaper_FontRunIterator_currentFont(self.native())
+            })
+        })
     }
 }
 
@@ -262,11 +239,8 @@ impl Shaper {
     }
 }
 
-text_run_iterator!(
-    /// Splits a text into runs of equal bidi levels.
-    BiDiRunIterator,
-    SkShaper_BiDiRunIterator
-);
+/// Splits a text into runs of equal bidi levels.
+pub type BiDiRunIterator<'a> = TextRunIterator<'a, SkShaper_BiDiRunIterator>;
 
 impl NativeBase<SkShaper_RunIterator> for SkShaper_BiDiRunIterator {}
 
@@ -324,11 +298,8 @@ impl Shaper {
     }
 }
 
-text_run_iterator!(
-    /// Splits a text into runs of equal scripts.
-    ScriptRunIterator,
-    SkShaper_ScriptRunIterator
-);
+/// Splits a text into runs of equal scripts.
+pub type ScriptRunIterator<'a> = TextRunIterator<'a, SkShaper_ScriptRunIterator>;
 
 impl NativeBase<SkShaper_RunIterator> for SkShaper_ScriptRunIterator {}
 
@@ -396,11 +367,8 @@ impl Shaper {
     }
 }
 
-text_run_iterator!(
-    /// Splits a text into runs of equal languages.
-    LanguageRunIterator,
-    SkShaper_LanguageRunIterator
-);
+/// Splits a text into runs of equal languages.
+pub type LanguageRunIterator<'a> = TextRunIterator<'a, SkShaper_LanguageRunIterator>;
 
 impl NativeBase<SkShaper_RunIterator> for SkShaper_LanguageRunIterator {}
 
