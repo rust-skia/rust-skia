@@ -83,22 +83,22 @@ impl fmt::Debug for FontStyleSet {
 }
 
 impl FontStyleSet {
-    pub fn count(&mut self) -> usize {
+    pub fn count(&self) -> usize {
         unsafe {
-            sb::C_SkFontStyleSet_count(self.native_mut())
+            sb::C_SkFontStyleSet_count(self.native_mut_force())
                 .try_into()
                 .unwrap()
         }
     }
 
-    pub fn style(&mut self, index: usize) -> (FontStyle, Option<String>) {
+    pub fn style(&self, index: usize) -> (FontStyle, Option<String>) {
         assert!(index < self.count());
 
         let mut font_style = FontStyle::default();
         let mut style = interop::String::default();
         unsafe {
             sb::C_SkFontStyleSet_getStyle(
-                self.native_mut(),
+                self.native_mut_force(),
                 index.try_into().unwrap(),
                 font_style.native_mut(),
                 style.native_mut(),
@@ -112,17 +112,17 @@ impl FontStyleSet {
         (font_style, name)
     }
 
-    pub fn new_typeface(&mut self, index: usize) -> Option<Typeface> {
+    pub fn new_typeface(&self, index: usize) -> Option<Typeface> {
         assert!(index < self.count());
 
         Typeface::from_ptr(unsafe {
-            sb::C_SkFontStyleSet_createTypeface(self.native_mut(), index.try_into().unwrap())
+            sb::C_SkFontStyleSet_createTypeface(self.native_mut_force(), index.try_into().unwrap())
         })
     }
 
-    pub fn match_style(&mut self, pattern: FontStyle) -> Option<Typeface> {
+    pub fn match_style(&self, pattern: FontStyle) -> Option<Typeface> {
         Typeface::from_ptr(unsafe {
-            sb::C_SkFontStyleSet_matchStyle(self.native_mut(), pattern.native())
+            sb::C_SkFontStyleSet_matchStyle(self.native_mut_force(), pattern.native())
         })
     }
 
@@ -415,7 +415,7 @@ mod tests {
         for i in 0..families {
             let name = font_mgr.family_name(i);
             println!("font_family: {name}");
-            let mut style_set = font_mgr.new_style_set(i);
+            let style_set = font_mgr.new_style_set(i);
             for style_index in 0..style_set.count() {
                 let (_, style_name) = style_set.style(style_index);
                 if let Some(style_name) = style_name {

@@ -1,6 +1,6 @@
 use crate::interop::{self, AsStr};
 use crate::prelude::*;
-use crate::{FontMgr, FontStyle, FontStyleSet, Typeface};
+use crate::{FontMgr, FontStyleSet, Typeface};
 use skia_bindings as sb;
 use std::mem::transmute;
 use std::ops::Deref;
@@ -47,43 +47,6 @@ impl TypefaceFontStyleSet {
     pub fn append_typeface(&mut self, typeface: Typeface) -> &mut Self {
         unsafe { sb::C_TypefaceFontStyleSet_appendTypeface(self.native_mut(), typeface.into_ptr()) }
         self
-    }
-
-    /// Returns the number of typefaces in this set, see [`FontStyleSet::count`].
-    pub fn count(&mut self) -> usize {
-        self.base_mut().count()
-    }
-
-    /// Returns the style and the name of the style at `index`, see [`FontStyleSet::style`].
-    ///
-    /// # Panics
-    ///
-    /// Panics if `index` is not less than [`Self::count`].
-    pub fn style(&mut self, index: usize) -> (FontStyle, Option<String>) {
-        self.base_mut().style(index)
-    }
-
-    /// Returns the typeface at `index`, see [`FontStyleSet::new_typeface`].
-    ///
-    /// # Panics
-    ///
-    /// Panics if `index` is not less than [`Self::count`].
-    pub fn new_typeface(&mut self, index: usize) -> Option<Typeface> {
-        self.base_mut().new_typeface(index)
-    }
-
-    /// Returns the typeface whose style is closest to `pattern`, see
-    /// [`FontStyleSet::match_style`].
-    pub fn match_style(&mut self, pattern: FontStyle) -> Option<Typeface> {
-        self.base_mut().match_style(pattern)
-    }
-
-    /// Returns the handle as one of its base class.
-    ///
-    /// This is private and no `DerefMut`, because a caller could swap the base handle for one of
-    /// another class.
-    fn base_mut(&mut self) -> &mut FontStyleSet {
-        unsafe { transmute_ref_mut(self) }
     }
 }
 
