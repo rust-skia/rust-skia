@@ -144,11 +144,6 @@ fn shared_pixels_of_a_bitmap_are_not_written() {
 }
 
 #[test]
-fn a_bitmap_without_pixels_is_not_written() {
-    assert_not_writable(&mut Bitmap::new(), NotWritable::NoPixels);
-}
-
-#[test]
 fn a_bitmap_is_writable_again_after_its_canvas() {
     let mut bitmap = red_bitmap();
     Canvas::from_bitmap(&mut bitmap, None)

@@ -27,7 +27,7 @@ pub use images::BitDepth;
 pub mod images {
     //! Factory functions for creating [`crate::Image`]s, e.g. from a [`crate::Bitmap`], compressed
     //! data, or a [`crate::Picture`].
-    use std::{mem, ptr};
+    use std::mem;
 
     use skia_bindings as sb;
 
@@ -108,7 +108,7 @@ pub mod images {
         Image::from_ptr(unsafe {
             sb::C_SkImages_DeferredFromEncodedData(
                 data.into().into_ptr(),
-                alpha_type.as_ref().map_or(ptr::null(), ptr::from_ref),
+                alpha_type.as_ptr_or_null(),
             )
         })
     }
