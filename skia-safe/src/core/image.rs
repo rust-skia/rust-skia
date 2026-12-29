@@ -203,27 +203,19 @@ pub mod images {
         })
     }
 
-    /// Creates a filtered [`Image`] on the CPU. filter processes the src image, potentially
-    /// changing the color, position, and size. subset is the bounds of src that are processed by
-    /// filter. `clip_bounds` is the expected bounds of the filtered [`Image`]. `out_subset` is
-    /// required storage for the actual bounds of the filtered [`Image`]. `offset` is required
-    /// storage for translation of returned [`Image`].
+    /// Creates a filtered [`Image`] on the CPU. The filter processes `image`, and can change its
+    /// colors, position, and size.
     ///
-    /// Returns `None` a filtered result could not be created.
+    /// Returns the filtered image, the part of it that holds the result, and the offset to draw it
+    /// at. Returns `None` if `subset` is not inside of `image`, or if the filter has no result.
     ///
-    /// Useful for animation of [`ImageFilter`] that varies size from frame to frame. `out_subset`
-    /// describes the valid bounds of returned image. offset translates the returned [`Image`] to
-    /// keep subsequent animation frames aligned with respect to each other.
+    /// The part and the offset are useful for the animation of an [`ImageFilter`] whose size varies
+    /// from frame to frame. The offset keeps the frames aligned with each other.
     ///
-    /// * `src` - the image to be filtered
-    /// * `filter` - the image filter to be applied
-    /// * `subset` - bounds of [`Image`] processed by filter
-    /// * `clip_bounds` - expected bounds of filtered [`Image`]
-    ///
-    /// Returns filtered [`Image`], or `None`:
-    /// * `out_subset` - storage for returned [`Image`] bounds
-    /// * `offset` - storage for returned [`Image`] translation Returns: filtered [`Image`], or
-    ///   `None`
+    /// * `image` - the image to be filtered
+    /// * `image_filter` - the image filter to be applied
+    /// * `subset` - the bounds of `image` that the filter processes
+    /// * `clip_bounds` - the expected bounds of the filtered [`Image`]
     pub fn make_with_filter(
         image: impl Into<Image>,
         image_filter: &ImageFilter,

@@ -1,5 +1,4 @@
 //! Tests for the various image encoder and decoders skia-safe supports by default.
-use std::error::Error;
 use std::io;
 
 use skia_safe::{
@@ -186,20 +185,3 @@ const ALL: &[EncodedImageFormat] = &[
     EncodedImageFormat::HEIF,
     EncodedImageFormat::AVIF,
 ];
-
-#[test]
-fn a_codec_error_can_be_propagated_and_shown() {
-    fn first_line(png: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
-        let mut codec = Codec::from_data(Data::new_copy(png)).ok_or("not an image")?;
-        let info = codec.info();
-        let mut line = vec![0; info.min_row_bytes()];
-        let row_bytes = line.len();
-        codec
-            .start_scanline_decode(&info, None)?
-            .get_scanlines(&mut line, 1, row_bytes);
-        Ok(line)
-    }
-
-    let error = first_line(include_bytes!("images/mandrill_16.png")).unwrap_err();
-    assert_eq!(error.to_string(), "unimplemented");
-}

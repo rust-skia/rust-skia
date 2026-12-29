@@ -167,8 +167,8 @@ which must be `Send` and `'static`. A `Codec` that only decodes accepts any stre
 ### Text has to be valid
 
 In C++, text is a pointer, a length, and an encoding. In Rust, functions take an `EncodedText`, which is
-implemented for `str`, `String`, `[char]`, and `[GlyphId]`. For UTF-16 there is
-`unsafe as_utf16_unchecked()`.
+implemented for `str`, `String`, `[char]`, and `[GlyphId]`. For UTF-16, use `Utf16Text::try_from()`, or
+`unsafe as_utf16_unchecked()` if the text is known to be valid.
 
 - **Without it:** safe code could implement `EncodedText` with any pointer, and Skia read beyond the end
   of incomplete text.

@@ -91,6 +91,11 @@ impl FontStyleSet {
         }
     }
 
+    /// Returns the style at `index` and its name, or `None` for the name if the font has none.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is not less than [`Self::count()`].
     pub fn style(&self, index: usize) -> (FontStyle, Option<String>) {
         assert!(index < self.count());
 
@@ -112,6 +117,11 @@ impl FontStyleSet {
         (font_style, name)
     }
 
+    /// Returns the typeface at `index`, or `None` if it can't be created.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is not less than [`Self::count()`].
     pub fn new_typeface(&self, index: usize) -> Option<Typeface> {
         assert!(index < self.count());
 

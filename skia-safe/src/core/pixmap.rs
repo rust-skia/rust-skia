@@ -54,8 +54,7 @@ impl<'pixels> Pixmap<'pixels> {
     /// Creates a [`Pixmap`] from `info` width, height, alpha type, and color type. `pixels` points
     /// to pixels. `row_bytes` should be `info.width()` times `info.bytes_per_pixel()`, or larger.
     ///
-    /// No parameter checking is performed; it is up to the caller to ensure that `pixels` and
-    /// `row_bytes` agree with `info`.
+    /// Returns `None` if `row_bytes` or `pixels` is too small for `info`.
     ///
     /// The memory lifetime of pixels is managed by the caller. When the [`Pixmap`] goes out of
     /// scope, the pixel address is unaffected.
@@ -611,7 +610,7 @@ impl<'pixels> PixmapRef<'pixels> {
     /// intersection is empty. See [`Pixmap::extract_subset()`].
     #[must_use]
     pub fn extract_subset(&self, area: impl AsRef<IRect>) -> Option<Self> {
-        // The subset borrows `self` only for the case that `self` can write to the pixels.
+        // `'pixels` is sound here, because a `PixmapRef` never writes to the pixels.
         let PixmapRef(Pixmap { inner, .. }) = self.0.extract_subset(area)?;
         Some(Self(Pixmap {
             inner,

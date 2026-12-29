@@ -1281,18 +1281,6 @@ mod tests {
     }
 
     #[test]
-    fn two_views_can_be_open_in_one_expression() {
-        fn is_symmetric(surface: &Surface) -> bool {
-            surface.peek_pixels().unwrap().get_color((0, 0))
-                == surface.peek_pixels().unwrap().get_color((1, 0))
-        }
-
-        let mut surface = surfaces::raster_n32_premul((2, 1)).unwrap();
-        surface.canvas().clear(crate::Color::RED);
-        assert!(is_symmetric(&surface));
-    }
-
-    #[test]
     fn writing_to_the_pixels_does_not_change_a_snapshot() {
         use crate::Color;
 

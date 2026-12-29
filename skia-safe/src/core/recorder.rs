@@ -1,5 +1,6 @@
-//! The [`Recorder`] trait for recording drawing commands, implemented by the GPU contexts of Ganesh
-//! and by the [`OwnedRecorder`] that [`Context::make_recorder`] creates.
+//! The [`Recorder`] trait for recording drawing commands, implemented by the `RecordingContext` of
+//! Ganesh, which a `DirectContext` returns from `as_recorder()`, and by the [`OwnedRecorder`] that
+//! [`Context::make_recorder`] creates.
 
 use std::fmt;
 use std::marker::PhantomData;
