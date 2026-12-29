@@ -578,21 +578,25 @@ impl Surface {
     ///
     /// Returns [`SurfaceNotWritable`] with the reason why the pixels can't be written.
     pub fn peek_pixels_mut(&mut self) -> Result<Pixmap<'_>, SurfaceNotWritable> {
+        use SurfaceNotWritable::{Cloned, LayerActive, NoPixels};
+
         if !unsafe { NativeRefCounted::unique(self.native()) } {
-            return Err(SurfaceNotWritable::Cloned);
+            return Err(Cloned);
         }
-        let no_pixels = SurfaceNotWritable::NoPixels;
         let canvas = self.canvas();
+        if canvas.peek_pixels().is_none() {
+            return Err(NoPixels);
+        }
         // Writing must not change earlier snapshots. `accessTopLayerPixels()` separates them from
         // the surface, which moves its pixels, so the address is read afterwards.
-        canvas.access_top_layer_pixels().ok_or(no_pixels)?;
-        let base_addr = canvas.peek_pixels().ok_or(no_pixels)?.addr();
-        let mut top_layer = canvas.access_top_layer_pixels().ok_or(no_pixels)?;
+        canvas.access_top_layer_pixels().ok_or(LayerActive)?;
+        let base_addr = canvas.peek_pixels().ok_or(NoPixels)?.addr();
+        let mut top_layer = canvas.access_top_layer_pixels().ok_or(LayerActive)?;
         if top_layer.pixels_mut().as_ptr().cast() != base_addr {
-            return Err(SurfaceNotWritable::LayerActive);
+            return Err(LayerActive);
         }
         // Nothing else can draw into the borrowed pixels, because the surface has no other handle.
-        unsafe { top_layer.into_unlocked_pixmap() }.ok_or(no_pixels)
+        unsafe { top_layer.into_unlocked_pixmap() }.ok_or(NoPixels)
     }
 
     // TODO: why is self mut?
@@ -1017,6 +1021,8 @@ pub enum SurfaceNotWritable {
     /// A clone of the [`Surface`] exists, which could draw into the pixels.
     Cloned,
     /// A layer of [`Canvas::save_layer()`] is not restored yet.
+    ///
+    /// Also returned if there is not enough memory to copy the pixels that a snapshot shares.
     LayerActive,
 }
 
@@ -1304,6 +1310,9 @@ mod tests {
 
     #[test]
     fn pixels_of_a_surface_with_a_clone_or_a_layer_are_not_writable() {
+        use crate::canvas::SaveLayerRec;
+        use crate::image_filters;
+
         let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
         assert!(surface.peek_pixels_mut().is_ok());
 
@@ -1321,5 +1330,17 @@ mod tests {
         );
         surface.canvas().restore();
         assert!(surface.peek_pixels_mut().is_ok());
+
+        // Skia gives no access to the pixels of a layer that is rotated against the canvas.
+        let blur = image_filters::blur((1.0, 1.0), None, None, None).unwrap();
+        let paint = Paint::default().set_image_filter(blur).clone();
+        surface.canvas().rotate(30.0, None);
+        surface
+            .canvas()
+            .save_layer(&SaveLayerRec::default().paint(&paint));
+        assert_eq!(
+            surface.peek_pixels_mut().err(),
+            Some(SurfaceNotWritable::LayerActive)
+        );
     }
 }
