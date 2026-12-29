@@ -1,4 +1,4 @@
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -23,9 +23,7 @@ native_transmutable!(sb::SkSVGFeGaussianBlur_StdDeviation, StdDeviation);
 
 pub type GaussianBlur = RCHandle<sb::SkSVGFeGaussianBlur>;
 
-impl NodeSubtype for sb::SkSVGFeGaussianBlur {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeGaussianBlur => sb::SkSVGFe);
 
 impl_default_make!(GaussianBlur, sb::C_SkSVGFeGaussianBlur_Make);
 

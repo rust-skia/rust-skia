@@ -8,6 +8,24 @@ pub trait NodeSubtype {
     type Base: NativeRefCounted;
 }
 
+/// Declares the C++ base class of a node class.
+///
+/// The compiler checks the declaration, because the fields of a base class are the field `_base` of
+/// the class in Rust. A class with other classes in between adds a `_base` for each, such as
+/// `_base._base`.
+macro_rules! node_subtype {
+    ($node:ty => $base:ty) => {
+        node_subtype!($node => $base, _base);
+    };
+    ($node:ty => $base:ty, $($path:ident).+) => {
+        impl $crate::svg::NodeSubtype for $node {
+            type Base = $base;
+        }
+        const _: fn(&$node) -> &$base = |node| &node.$($path).+;
+    };
+}
+pub(crate) use node_subtype;
+
 /// All [`NodeSubType`] are defined to be a [`RcHandle<N>`] with `N` deriving from
 /// [`sb::SkRefCntBase`]
 impl<T: NodeSubtype> NativeRefCountedBase for T {
@@ -20,7 +38,7 @@ impl<T: NativeRefCounted + NodeSubtype> RCHandle<T> {
     /// There is no mutable variant, because it would allow to replace the handle with one of a node
     /// that has the supertype but not the type `T`.
     pub fn as_base(&self) -> &RCHandle<T::Base> {
-        // `svg.cpp` checks at compile time that these are base classes in C++, too.
+        // `node_subtype!` checks that the C++ class begins with its base class.
         unsafe { transmute_ref(self) }
     }
 
@@ -32,6 +50,12 @@ impl<T: NativeRefCounted + NodeSubtype> RCHandle<T> {
     /// All concrete node types can be converted to a [`TypedNode`]
     pub fn typed(self) -> TypedNode {
         self.into_node().typed()
+    }
+}
+
+impl<T: NativeRefCounted + NodeSubtype> From<RCHandle<T>> for Node {
+    fn from(node: RCHandle<T>) -> Self {
+        node.into_node()
     }
 }
 

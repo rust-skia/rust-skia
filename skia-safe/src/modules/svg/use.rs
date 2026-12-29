@@ -1,15 +1,13 @@
 //! Implements support for `<use>` (reference) elements.
 //! (<https://www.w3.org/TR/SVG11/struct.html#UseElement>)
 
-use super::{DebugAttributes, Iri, Length, NodeSubtype};
+use super::{DebugAttributes, Iri, Length, node_subtype};
 use crate::{impl_default_make, prelude::*};
 use skia_bindings as sb;
 
 pub type Use = RCHandle<sb::SkSVGUse>;
 
-impl NodeSubtype for sb::SkSVGUse {
-    type Base = sb::SkSVGTransformableNode;
-}
+node_subtype!(sb::SkSVGUse => sb::SkSVGTransformableNode);
 
 impl_default_make!(Use, sb::C_SkSVGUse_Make);
 

@@ -1,4 +1,4 @@
-use super::{DebugAttributes, Input, NodeSubtype};
+use super::{DebugAttributes, Input, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -7,9 +7,7 @@ variant_name!(CompositeOperator::Out);
 
 pub type Composite = RCHandle<sb::SkSVGFeComposite>;
 
-impl NodeSubtype for sb::SkSVGFeComposite {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeComposite => sb::SkSVGFe);
 
 impl_default_make!(Composite, sb::C_SkSVGFeComposite_Make);
 

@@ -50,62 +50,6 @@
 
 #include "include/core/SkStream.h"
 
-#include <type_traits>
-
-// Rust casts a node to the base class that `NodeSubtype::Base` in `skia-safe/src/modules/svg` names.
-// With a wrong base, a call would read the node's fields as those of another class, so every pair
-// that is declared there must be listed here.
-#define SVG_NODE_BASE(type, base) static_assert(std::is_base_of_v<base, type>);
-
-SVG_NODE_BASE(SkSVGCircle, SkSVGShape)
-SVG_NODE_BASE(SkSVGClipPath, SkSVGContainer)
-SVG_NODE_BASE(SkSVGContainer, SkSVGTransformableNode)
-SVG_NODE_BASE(SkSVGDefs, SkSVGContainer)
-SVG_NODE_BASE(SkSVGEllipse, SkSVGShape)
-SVG_NODE_BASE(SkSVGFe, SkSVGContainer)
-SVG_NODE_BASE(SkSVGFeBlend, SkSVGFe)
-SVG_NODE_BASE(SkSVGFeColorMatrix, SkSVGFe)
-SVG_NODE_BASE(SkSVGFeComponentTransfer, SkSVGFe)
-SVG_NODE_BASE(SkSVGFeComposite, SkSVGFe)
-SVG_NODE_BASE(SkSVGFeDiffuseLighting, SkSVGFeLighting)
-SVG_NODE_BASE(SkSVGFeDisplacementMap, SkSVGFe)
-SVG_NODE_BASE(SkSVGFeDistantLight, SkSVGContainer)
-SVG_NODE_BASE(SkSVGFeFlood, SkSVGFe)
-SVG_NODE_BASE(SkSVGFeFunc, SkSVGContainer)
-SVG_NODE_BASE(SkSVGFeGaussianBlur, SkSVGFe)
-SVG_NODE_BASE(SkSVGFeImage, SkSVGFe)
-SVG_NODE_BASE(SkSVGFeLighting, SkSVGFe)
-SVG_NODE_BASE(SkSVGFeMerge, SkSVGFe)
-SVG_NODE_BASE(SkSVGFeMergeNode, SkSVGContainer)
-SVG_NODE_BASE(SkSVGFeMorphology, SkSVGFe)
-SVG_NODE_BASE(SkSVGFeOffset, SkSVGFe)
-SVG_NODE_BASE(SkSVGFePointLight, SkSVGContainer)
-SVG_NODE_BASE(SkSVGFeSpecularLighting, SkSVGFeLighting)
-SVG_NODE_BASE(SkSVGFeSpotLight, SkSVGContainer)
-SVG_NODE_BASE(SkSVGFeTurbulence, SkSVGFe)
-SVG_NODE_BASE(SkSVGFilter, SkSVGContainer)
-SVG_NODE_BASE(SkSVGG, SkSVGContainer)
-SVG_NODE_BASE(SkSVGGradient, SkSVGContainer)
-SVG_NODE_BASE(SkSVGImage, SkSVGTransformableNode)
-SVG_NODE_BASE(SkSVGLine, SkSVGShape)
-SVG_NODE_BASE(SkSVGLinearGradient, SkSVGGradient)
-SVG_NODE_BASE(SkSVGMask, SkSVGContainer)
-SVG_NODE_BASE(SkSVGPath, SkSVGShape)
-SVG_NODE_BASE(SkSVGPattern, SkSVGContainer)
-SVG_NODE_BASE(SkSVGPoly, SkSVGShape)
-SVG_NODE_BASE(SkSVGRadialGradient, SkSVGGradient)
-SVG_NODE_BASE(SkSVGRect, SkSVGShape)
-SVG_NODE_BASE(SkSVGSVG, SkSVGContainer)
-SVG_NODE_BASE(SkSVGShape, SkSVGTransformableNode)
-SVG_NODE_BASE(SkSVGStop, SkSVGContainer)
-SVG_NODE_BASE(SkSVGTSpan, SkSVGTextContainer)
-SVG_NODE_BASE(SkSVGText, SkSVGTextContainer)
-SVG_NODE_BASE(SkSVGTextContainer, SkSVGTransformableNode)
-SVG_NODE_BASE(SkSVGTextLiteral, SkSVGTransformableNode)
-SVG_NODE_BASE(SkSVGTextPath, SkSVGTextContainer)
-SVG_NODE_BASE(SkSVGTransformableNode, SkSVGNode)
-SVG_NODE_BASE(SkSVGUse, SkSVGTransformableNode)
-
 extern "C" SkSVGDOM* C_SkSVGDOM_MakeFromStream(
     SkStream& stream,
     RustResourceProvider* provider) 

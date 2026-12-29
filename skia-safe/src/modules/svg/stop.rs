@@ -1,4 +1,4 @@
-use super::NodeSubtype;
+use super::node_subtype;
 use crate::{
     impl_default_make,
     prelude::*,
@@ -8,9 +8,7 @@ use skia_bindings as sb;
 
 pub type Stop = RCHandle<sb::SkSVGStop>;
 
-impl NodeSubtype for sb::SkSVGStop {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGStop => sb::SkSVGContainer, _base._base);
 
 impl_default_make!(Stop, sb::C_SkSVGStop_Make);
 

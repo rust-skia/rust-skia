@@ -1,4 +1,4 @@
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -26,9 +26,7 @@ variant_name!(TurbulenceType::FractalNoise);
 
 pub type Turbulence = RCHandle<sb::SkSVGFeTurbulence>;
 
-impl NodeSubtype for sb::SkSVGFeTurbulence {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeTurbulence => sb::SkSVGFe);
 
 impl_default_make!(Turbulence, sb::C_SkSVGFeTurbulence_Make);
 

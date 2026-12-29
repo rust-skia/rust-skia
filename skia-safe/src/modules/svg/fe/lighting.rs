@@ -1,5 +1,5 @@
 //! SVG lighting filter effects (`feDiffuseLighting` and `feSpecularLighting`).
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -27,9 +27,7 @@ native_transmutable!(sb::SkSVGFeLighting_KernelUnitLength, KernelUnitLength);
 
 pub type Lighting = RCHandle<sb::SkSVGFeLighting>;
 
-impl NodeSubtype for sb::SkSVGFeLighting {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeLighting => sb::SkSVGFe);
 
 impl DebugAttributes for Lighting {
     const NAME: &'static str = "FeLighting";
@@ -54,9 +52,7 @@ impl Lighting {
 
 pub type Specular = RCHandle<sb::SkSVGFeSpecularLighting>;
 
-impl NodeSubtype for sb::SkSVGFeSpecularLighting {
-    type Base = sb::SkSVGFeLighting;
-}
+node_subtype!(sb::SkSVGFeSpecularLighting => sb::SkSVGFeLighting);
 
 impl_default_make!(Specular, sb::C_SkSVGFeSpecularLighting_Make);
 
@@ -83,9 +79,7 @@ impl Specular {
 
 pub type Diffuse = RCHandle<sb::SkSVGFeDiffuseLighting>;
 
-impl NodeSubtype for sb::SkSVGFeDiffuseLighting {
-    type Base = sb::SkSVGFeLighting;
-}
+node_subtype!(sb::SkSVGFeDiffuseLighting => sb::SkSVGFeLighting);
 
 impl_default_make!(Diffuse, sb::C_SkSVGFeDiffuseLighting_Make);
 

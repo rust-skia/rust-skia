@@ -1,4 +1,4 @@
-use super::{DebugAttributes, Length, NodeSubtype, PreserveAspectRatio};
+use super::{DebugAttributes, Length, PreserveAspectRatio, node_subtype};
 use crate::{Rect, Size, prelude::*};
 use skia_bindings as sb;
 
@@ -7,9 +7,7 @@ variant_name!(SvgKind::Inner);
 
 pub type Svg = RCHandle<sb::SkSVGSVG>;
 
-impl NodeSubtype for sb::SkSVGSVG {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGSVG => sb::SkSVGContainer);
 
 impl Default for Svg {
     fn default() -> Self {

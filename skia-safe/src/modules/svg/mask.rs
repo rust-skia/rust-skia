@@ -1,12 +1,10 @@
-use super::{BoundingBoxUnits, DebugAttributes, Length, NodeSubtype};
+use super::{BoundingBoxUnits, DebugAttributes, Length, node_subtype};
 use crate::{impl_default_make, prelude::*};
 use skia_bindings as sb;
 
 pub type Mask = RCHandle<sb::SkSVGMask>;
 
-impl NodeSubtype for sb::SkSVGMask {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGMask => sb::SkSVGContainer, _base._base);
 
 impl_default_make!(Mask, sb::C_SkSVGMask_Make);
 

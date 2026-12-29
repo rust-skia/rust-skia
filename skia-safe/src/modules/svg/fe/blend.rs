@@ -1,4 +1,4 @@
-use super::{DebugAttributes, Input, NodeSubtype};
+use super::{DebugAttributes, Input, node_subtype};
 use crate::{impl_default_make, prelude::*};
 use skia_bindings as sb;
 
@@ -7,9 +7,7 @@ variant_name!(BlendMode::Multiply);
 
 pub type Blend = RCHandle<sb::SkSVGFeBlend>;
 
-impl NodeSubtype for sb::SkSVGFeBlend {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeBlend => sb::SkSVGFe);
 
 impl_default_make!(Blend, sb::C_SkSVGFeBlend_Make);
 

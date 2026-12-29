@@ -1,12 +1,10 @@
-use super::{DebugAttributes, Iri, Length, Node, NodeSubtype, XmlSpace};
+use super::{DebugAttributes, Iri, Length, Node, XmlSpace, node_subtype};
 use crate::{impl_default_make, interop, prelude::*, scalar};
 use skia_bindings as sb;
 
 type TextContainer = RCHandle<sb::SkSVGTextContainer>;
 
-impl NodeSubtype for sb::SkSVGTextContainer {
-    type Base = sb::SkSVGTransformableNode;
-}
+node_subtype!(sb::SkSVGTextContainer => sb::SkSVGTransformableNode, _base._base);
 
 impl DebugAttributes for TextContainer {
     const NAME: &'static str = "TextContainer";
@@ -106,9 +104,7 @@ impl TextContainer {
 
 pub type Text = RCHandle<sb::SkSVGText>;
 
-impl NodeSubtype for sb::SkSVGText {
-    type Base = sb::SkSVGTextContainer;
-}
+node_subtype!(sb::SkSVGText => sb::SkSVGTextContainer);
 
 impl_default_make!(Text, sb::C_SkSVGText_Make);
 
@@ -122,9 +118,7 @@ impl DebugAttributes for Text {
 
 pub type TSpan = RCHandle<sb::SkSVGTSpan>;
 
-impl NodeSubtype for sb::SkSVGTSpan {
-    type Base = sb::SkSVGTextContainer;
-}
+node_subtype!(sb::SkSVGTSpan => sb::SkSVGTextContainer);
 
 impl_default_make!(TSpan, sb::C_SkSVGTSpan_Make);
 
@@ -138,9 +132,7 @@ impl DebugAttributes for TSpan {
 
 pub type TextLiteral = RCHandle<sb::SkSVGTextLiteral>;
 
-impl NodeSubtype for sb::SkSVGTextLiteral {
-    type Base = sb::SkSVGTransformableNode;
-}
+node_subtype!(sb::SkSVGTextLiteral => sb::SkSVGTransformableNode, _base._base);
 
 impl_default_make!(TextLiteral, sb::C_SkSVGTextLiteral_Make);
 
@@ -165,9 +157,7 @@ impl TextLiteral {
 
 pub type TextPath = RCHandle<sb::SkSVGTextPath>;
 
-impl NodeSubtype for sb::SkSVGTextPath {
-    type Base = sb::SkSVGTextContainer;
-}
+node_subtype!(sb::SkSVGTextPath => sb::SkSVGTextContainer);
 
 impl_default_make!(TextPath, sb::C_SkSVGTextPath_Make);
 

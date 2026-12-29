@@ -1,12 +1,10 @@
-use super::{DebugAttributes, Iri, Length, NodeSubtype};
+use super::{DebugAttributes, Iri, Length, node_subtype};
 use crate::{Matrix, impl_default_make, prelude::*};
 use skia_bindings as sb;
 
 pub type Pattern = RCHandle<sb::SkSVGPattern>;
 
-impl NodeSubtype for sb::SkSVGPattern {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGPattern => sb::SkSVGContainer, _base._base);
 
 impl_default_make!(Pattern, sb::C_SkSVGPattern_Make);
 

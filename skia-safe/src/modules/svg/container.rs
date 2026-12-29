@@ -1,12 +1,10 @@
-use super::{DebugAttributes, Node, NodeSubtype, TypedNode};
+use super::{DebugAttributes, Node, TypedNode, node_subtype};
 use crate::prelude::*;
 use skia_bindings as sb;
 
 pub type Container = RCHandle<sb::SkSVGContainer>;
 
-impl NodeSubtype for sb::SkSVGContainer {
-    type Base = sb::SkSVGTransformableNode;
-}
+node_subtype!(sb::SkSVGContainer => sb::SkSVGTransformableNode);
 
 impl DebugAttributes for Container {
     const NAME: &'static str = "Container";

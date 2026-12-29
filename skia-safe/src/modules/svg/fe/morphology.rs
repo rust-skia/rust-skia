@@ -1,5 +1,5 @@
 //! SVG morphology filter effect (`feMorphology`), which erodes or dilates the input image.
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -27,9 +27,7 @@ variant_name!(Operator::Dilate);
 
 pub type Morphology = RCHandle<sb::SkSVGFeMorphology>;
 
-impl NodeSubtype for sb::SkSVGFeMorphology {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeMorphology => sb::SkSVGFe);
 
 impl_default_make!(Morphology, sb::C_SkSVGFeMorphology_Make);
 

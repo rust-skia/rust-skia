@@ -1,4 +1,4 @@
-use super::{DebugAttributes, Input, NodeSubtype};
+use super::{DebugAttributes, Input, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -7,9 +7,7 @@ variant_name!(ChannelSelector::R);
 
 pub type DisplacementMap = RCHandle<sb::SkSVGFeDisplacementMap>;
 
-impl NodeSubtype for sb::SkSVGFeDisplacementMap {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeDisplacementMap => sb::SkSVGFe);
 
 impl_default_make!(DisplacementMap, sb::C_SkSVGFeDisplacementMap_Make);
 

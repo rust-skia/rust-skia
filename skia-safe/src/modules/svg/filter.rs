@@ -1,4 +1,4 @@
-use super::{BoundingBoxUnits, DebugAttributes, Length, NodeSubtype};
+use super::{BoundingBoxUnits, DebugAttributes, Length, node_subtype};
 use crate::{impl_default_make, prelude::*};
 use skia_bindings as sb;
 
@@ -20,9 +20,7 @@ impl DebugAttributes for Filter {
     }
 }
 
-impl NodeSubtype for sb::SkSVGFilter {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGFilter => sb::SkSVGContainer, _base._base);
 
 impl_default_make!(Filter, sb::C_SkSVGFilter_Make);
 

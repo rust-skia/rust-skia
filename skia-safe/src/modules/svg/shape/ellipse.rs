@@ -1,15 +1,13 @@
 use crate::{
     impl_default_make,
     prelude::*,
-    svg::{DebugAttributes, Length, NodeSubtype},
+    svg::{DebugAttributes, Length, node_subtype},
 };
 use skia_bindings as sb;
 
 pub type Ellipse = RCHandle<sb::SkSVGEllipse>;
 
-impl NodeSubtype for sb::SkSVGEllipse {
-    type Base = sb::SkSVGShape;
-}
+node_subtype!(sb::SkSVGEllipse => sb::SkSVGShape);
 
 impl_default_make!(Ellipse, sb::C_SkSVGEllipse_Make);
 

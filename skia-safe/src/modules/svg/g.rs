@@ -1,12 +1,10 @@
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*};
 use skia_bindings as sb;
 
 pub type G = RCHandle<sb::SkSVGG>;
 
-impl NodeSubtype for sb::SkSVGG {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGG => sb::SkSVGContainer);
 
 impl_default_make!(G, sb::C_SkSVGG_Make);
 

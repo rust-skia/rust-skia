@@ -2,15 +2,13 @@ use crate::{
     impl_default_make,
     prelude::*,
     scalar,
-    svg::{DebugAttributes, NodeSubtype},
+    svg::{DebugAttributes, node_subtype},
 };
 use skia_bindings as sb;
 
 pub type DistantLight = RCHandle<sb::SkSVGFeDistantLight>;
 
-impl NodeSubtype for sb::SkSVGFeDistantLight {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGFeDistantLight => sb::SkSVGContainer, _base._base._base);
 
 impl_default_make!(DistantLight, sb::C_SkSVGFeDistantLight_Make);
 
@@ -37,9 +35,7 @@ impl DistantLight {
 
 pub type PointLight = RCHandle<sb::SkSVGFePointLight>;
 
-impl NodeSubtype for sb::SkSVGFePointLight {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGFePointLight => sb::SkSVGContainer, _base._base._base);
 
 impl_default_make!(PointLight, sb::C_SkSVGFePointLight_Make);
 
@@ -68,9 +64,7 @@ impl PointLight {
 
 pub type SpotLight = RCHandle<sb::SkSVGFeSpotLight>;
 
-impl NodeSubtype for sb::SkSVGFeSpotLight {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGFeSpotLight => sb::SkSVGContainer, _base._base._base);
 
 impl_default_make!(SpotLight, sb::C_SkSVGFeSpotLight_Make);
 

@@ -1,4 +1,4 @@
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -7,9 +7,7 @@ variant_name!(ColorMatrixKind::Matrix);
 
 pub type ColorMatrix = RCHandle<sb::SkSVGFeColorMatrix>;
 
-impl NodeSubtype for sb::SkSVGFeColorMatrix {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeColorMatrix => sb::SkSVGFe);
 
 impl_default_make!(ColorMatrix, sb::C_SkSVGFeColorMatrix_Make);
 

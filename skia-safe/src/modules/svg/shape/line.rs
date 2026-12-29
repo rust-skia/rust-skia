@@ -1,15 +1,13 @@
 use crate::{
     impl_default_make,
     prelude::*,
-    svg::{DebugAttributes, Length, NodeSubtype},
+    svg::{DebugAttributes, Length, node_subtype},
 };
 use skia_bindings as sb;
 
 pub type Line = RCHandle<sb::SkSVGLine>;
 
-impl NodeSubtype for sb::SkSVGLine {
-    type Base = sb::SkSVGShape;
-}
+node_subtype!(sb::SkSVGLine => sb::SkSVGShape);
 
 impl_default_make!(Line, sb::C_SkSVGLine_Make);
 

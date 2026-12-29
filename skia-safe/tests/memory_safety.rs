@@ -523,8 +523,8 @@ fn an_svg_text_is_no_container() {
     let Some(TypedNode::Text(text)) = dom.root().children_typed().pop() else {
         panic!("no text");
     };
-    text.append_child(TextLiteral::default().into_node());
-    text.append_child(Text::default().into_node());
+    text.append_child(TextLiteral::default());
+    text.append_child(Text::default());
     assert_eq!(text.x()[0].value, 50.0);
     dom.render(surface(Color::WHITE).canvas());
 }

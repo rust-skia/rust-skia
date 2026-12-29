@@ -1,15 +1,13 @@
 use crate::{
     impl_default_make,
     prelude::*,
-    svg::{DebugAttributes, Length, NodeSubtype},
+    svg::{DebugAttributes, Length, node_subtype},
 };
 use skia_bindings as sb;
 
 pub type Circle = RCHandle<sb::SkSVGCircle>;
 
-impl NodeSubtype for sb::SkSVGCircle {
-    type Base = sb::SkSVGShape;
-}
+node_subtype!(sb::SkSVGCircle => sb::SkSVGShape);
 
 impl_default_make!(Circle, sb::C_SkSVGCircle_Make);
 

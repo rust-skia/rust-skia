@@ -1,4 +1,4 @@
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -7,9 +7,7 @@ variant_name!(FuncKind::Identity);
 
 pub type Func = RCHandle<sb::SkSVGFeFunc>;
 
-impl NodeSubtype for sb::SkSVGFeFunc {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGFeFunc => sb::SkSVGContainer, _base._base);
 
 impl DebugAttributes for Func {
     const NAME: &'static str = "FeFunc";
@@ -72,9 +70,7 @@ impl Func {
 
 pub type ComponentTransfer = RCHandle<sb::SkSVGFeComponentTransfer>;
 
-impl NodeSubtype for sb::SkSVGFeComponentTransfer {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeComponentTransfer => sb::SkSVGFe);
 
 impl_default_make!(ComponentTransfer, sb::C_SkSVGFeComponentTransfer_Make);
 

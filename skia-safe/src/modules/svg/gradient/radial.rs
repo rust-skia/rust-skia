@@ -1,15 +1,13 @@
 use crate::{
     impl_default_make,
     prelude::*,
-    svg::{DebugAttributes, Length, NodeSubtype},
+    svg::{DebugAttributes, Length, node_subtype},
 };
 use skia_bindings as sb;
 
 pub type Radial = RCHandle<sb::SkSVGRadialGradient>;
 
-impl NodeSubtype for sb::SkSVGRadialGradient {
-    type Base = sb::SkSVGGradient;
-}
+node_subtype!(sb::SkSVGRadialGradient => sb::SkSVGGradient);
 
 impl_default_make!(Radial, sb::C_SkSVGRadialGradient_Make);
 

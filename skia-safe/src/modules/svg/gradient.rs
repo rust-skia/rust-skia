@@ -3,15 +3,13 @@ mod radial;
 
 pub use self::{linear::Linear as LinearGradient, radial::Radial as RadialGradient};
 
-use super::{BoundingBoxUnits, DebugAttributes, Iri, NodeSubtype, SpreadMethod};
+use super::{BoundingBoxUnits, DebugAttributes, Iri, SpreadMethod, node_subtype};
 use crate::{Matrix, prelude::*};
 use skia_bindings as sb;
 
 pub type Gradient = RCHandle<sb::SkSVGGradient>;
 
-impl NodeSubtype for sb::SkSVGGradient {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGGradient => sb::SkSVGContainer, _base._base);
 
 impl DebugAttributes for Gradient {
     const NAME: &'static str = "Gradient";

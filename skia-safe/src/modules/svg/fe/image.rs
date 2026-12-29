@@ -1,15 +1,13 @@
 use crate::{
     impl_default_make,
     prelude::*,
-    svg::{DebugAttributes, Iri, NodeSubtype, PreserveAspectRatio},
+    svg::{DebugAttributes, Iri, PreserveAspectRatio, node_subtype},
 };
 use skia_bindings as sb;
 
 pub type Image = RCHandle<sb::SkSVGFeImage>;
 
-impl NodeSubtype for sb::SkSVGFeImage {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeImage => sb::SkSVGFe);
 
 impl_default_make!(Image, sb::C_SkSVGFeImage_Make);
 

@@ -1,12 +1,10 @@
-use super::{DebugAttributes, Input, NodeSubtype};
+use super::{DebugAttributes, Input, node_subtype};
 use crate::{impl_default_make, prelude::*};
 use skia_bindings as sb;
 
 pub type MergeNode = RCHandle<sb::SkSVGFeMergeNode>;
 
-impl NodeSubtype for sb::SkSVGFeMergeNode {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGFeMergeNode => sb::SkSVGContainer, _base._base);
 
 impl_default_make!(MergeNode, sb::C_SkSVGFeMergeNode_Make);
 
@@ -28,9 +26,7 @@ impl MergeNode {
 
 pub type Merge = RCHandle<sb::SkSVGFeMerge>;
 
-impl NodeSubtype for sb::SkSVGFeMerge {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeMerge => sb::SkSVGFe);
 
 impl_default_make!(Merge, sb::C_SkSVGFeMerge_Make);
 

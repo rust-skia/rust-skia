@@ -1,12 +1,10 @@
-use super::{DebugAttributes, Iri, Length, NodeSubtype, PreserveAspectRatio};
+use super::{DebugAttributes, Iri, Length, PreserveAspectRatio, node_subtype};
 use crate::{impl_default_make, prelude::*};
 use skia_bindings as sb;
 
 pub type Image = RCHandle<sb::SkSVGImage>;
 
-impl NodeSubtype for sb::SkSVGImage {
-    type Base = sb::SkSVGTransformableNode;
-}
+node_subtype!(sb::SkSVGImage => sb::SkSVGTransformableNode);
 
 impl_default_make!(Image, sb::C_SkSVGImage_Make);
 

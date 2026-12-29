@@ -1,12 +1,10 @@
-use super::{BoundingBoxUnits, DebugAttributes, NodeSubtype};
+use super::{BoundingBoxUnits, DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*};
 use skia_bindings as sb;
 
 pub type ClipPath = RCHandle<sb::SkSVGClipPath>;
 
-impl NodeSubtype for sb::SkSVGClipPath {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGClipPath => sb::SkSVGContainer, _base._base);
 
 impl_default_make!(ClipPath, sb::C_SkSVGClipPath_Make);
 

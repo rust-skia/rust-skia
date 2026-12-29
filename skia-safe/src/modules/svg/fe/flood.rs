@@ -1,12 +1,10 @@
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*};
 use skia_bindings as sb;
 
 pub type Flood = RCHandle<sb::SkSVGFeFlood>;
 
-impl NodeSubtype for sb::SkSVGFeFlood {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeFlood => sb::SkSVGFe);
 
 impl_default_make!(Flood, sb::C_SkSVGFeFlood_Make);
 

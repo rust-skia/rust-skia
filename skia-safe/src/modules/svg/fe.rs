@@ -22,16 +22,14 @@ pub use self::{
     offset::*, turbulence::*, types::*,
 };
 
-use super::{DebugAttributes, Length, NodeSubtype};
+use super::{DebugAttributes, Length, node_subtype};
 use crate::interop;
 use crate::prelude::*;
 use skia_bindings as sb;
 
 pub type Fe = RCHandle<sb::SkSVGFe>;
 
-impl NodeSubtype for sb::SkSVGFe {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGFe => sb::SkSVGContainer, _base._base);
 
 impl DebugAttributes for Fe {
     const NAME: &'static str = "Fe";
