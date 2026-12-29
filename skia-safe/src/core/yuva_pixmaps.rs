@@ -227,9 +227,18 @@ impl NativeDrop for SkYUVAPixmaps {
     }
 }
 
-impl NativeClone for SkYUVAPixmaps {
+impl Clone for YUVAPixmaps {
     fn clone(&self) -> Self {
-        construct(|pixmaps| unsafe { sb::C_SkYUVAPixmaps_MakeCopy(self, pixmaps) })
+        // `SkYUVAPixmaps::MakeCopy()` would leave the bytes between the rows uninitialized.
+        let copy = Self::allocate(&self.pixmaps_info()).unwrap();
+        for (src, dst) in self.planes().iter().zip(copy.planes()) {
+            let bytes = src.bytes().unwrap();
+            // Nothing else refers to the pixels of the copy yet.
+            unsafe {
+                ptr::copy_nonoverlapping(bytes.as_ptr(), dst.writable_addr().cast(), bytes.len())
+            };
+        }
+        copy
     }
 }
 

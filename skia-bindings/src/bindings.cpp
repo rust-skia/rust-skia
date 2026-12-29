@@ -1340,22 +1340,6 @@ extern "C" void C_SkCanvas_drawAtlas(
 }
 
 //
-// core/SkAutoCanvasRestore.h
-//
-
-extern "C" void C_SkAutoCanvasRestore_Construct(SkAutoCanvasRestore* uninitialized, SkCanvas* canvas, bool doSave) {
-    new (uninitialized) SkAutoCanvasRestore(canvas, doSave);
-}
-
-extern "C" void C_SkAutoCanvasRestore_destruct(const SkAutoCanvasRestore* self) {
-    self->~SkAutoCanvasRestore();
-}
-
-extern "C" void C_SkAutoCanvasRestore_restore(SkAutoCanvasRestore* self) {
-    self->restore();
-}
-
-//
 // core/SkImageInfo.h
 //
 
@@ -3492,25 +3476,6 @@ extern "C" void C_SkYUVAPixmaps_Construct(SkYUVAPixmaps* uninitialized) {
 
 extern "C" void C_SkYUVAPixmaps_destruct(SkYUVAPixmaps* self) {
     self->~SkYUVAPixmaps();
-}
-
-extern "C" void C_SkYUVAPixmaps_MakeCopy(const SkYUVAPixmaps* self, SkYUVAPixmaps* uninitialized) {
-    // SkYUVAPixmaps::MakeCopy() leaves the bytes between the rows uninitialized. C++ never reads
-    // them, but Rust lends them out as part of the pixels.
-    new (uninitialized) SkYUVAPixmaps();
-    if (!self->isValid()) {
-        return;
-    }
-    const SkYUVAPixmapInfo info = self->pixmapsInfo();
-    *uninitialized = SkYUVAPixmaps::FromData(
-            info, SkData::MakeZeroInitialized(info.computeTotalBytes()));
-    for (int i = 0; i < uninitialized->numPlanes(); ++i) {
-        const SkPixmap& src = self->plane(i);
-        const SkPixmap& dst = uninitialized->plane(i);
-        for (int y = 0; y < src.height(); ++y) {
-            memcpy(dst.writable_addr(0, y), src.addr(0, y), src.info().minRowBytes());
-        }
-    }
 }
 
 extern "C" void C_SkYUVAPixmaps_FromData(SkYUVAPixmaps* uninitialized, const SkYUVAPixmapInfo* yuvaPixmapInfo, SkData* data) {

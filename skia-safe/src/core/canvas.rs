@@ -9,8 +9,8 @@ use std::{fmt, mem, ptr, slice, thread};
 
 use sb::SkCanvas_FilterSpan;
 use skia_bindings::{
-    self as sb, SkAutoCanvasRestore, SkCanvas, SkCanvas_SaveLayerRec, SkColorSpace, SkImageFilter,
-    SkPaint, SkRect, U8CPU,
+    self as sb, SkCanvas, SkCanvas_SaveLayerRec, SkColorSpace, SkImageFilter, SkPaint, SkRect,
+    U8CPU,
 };
 
 #[cfg(feature = "graphite")]
@@ -2605,27 +2605,14 @@ pub mod lattice {
 /// state.
 pub struct AutoRestoredCanvas<'a> {
     canvas: &'a Canvas,
-    restore: SkAutoCanvasRestore,
+    /// The save count to restore to, or `None` after [`Self::restore()`].
+    save_count: Option<usize>,
 }
 
 impl Deref for AutoRestoredCanvas<'_> {
     type Target = Canvas;
     fn deref(&self) -> &Self::Target {
         self.canvas
-    }
-}
-
-impl NativeAccess for AutoRestoredCanvas<'_> {
-    type Native = SkAutoCanvasRestore;
-
-    fn native(&self) -> &SkAutoCanvasRestore {
-        &self.restore
-    }
-}
-
-impl NativeAccessMut for AutoRestoredCanvas<'_> {
-    fn native_mut(&mut self) -> &mut SkAutoCanvasRestore {
-        &mut self.restore
     }
 }
 
@@ -2640,7 +2627,6 @@ impl Drop for AutoRestoredCanvas<'_> {
             return;
         }
         self.restore();
-        unsafe { sb::C_SkAutoCanvasRestore_destruct(self.native_mut()) }
     }
 }
 
@@ -2650,12 +2636,10 @@ impl AutoRestoredCanvas<'_> {
     ///
     /// Panics if a view of the canvas's pixels is open.
     pub fn restore(&mut self) {
-        if self.restore.fCanvas.is_null() {
-            return;
+        if let Some(save_count) = self.save_count {
+            self.canvas.restore_to_count(save_count);
+            self.save_count = None;
         }
-        // Restoring draws a layer and frees its pixels.
-        let _lock = self.canvas.lock();
-        unsafe { sb::C_SkAutoCanvasRestore_restore(&mut self.restore) }
     }
 }
 
@@ -2670,11 +2654,12 @@ impl AutoCanvasRestore {
     ///
     /// Returns utility to restore [`Canvas`] state on destructor
     pub fn guard(canvas: &Canvas, do_save: bool) -> AutoRestoredCanvas {
-        let restore = construct(|acr| unsafe {
-            sb::C_SkAutoCanvasRestore_Construct(acr, canvas.lock().ptr(), do_save)
-        });
+        let save_count = Some(canvas.save_count());
+        if do_save {
+            canvas.save();
+        }
 
-        AutoRestoredCanvas { canvas, restore }
+        AutoRestoredCanvas { canvas, save_count }
     }
 }
 
