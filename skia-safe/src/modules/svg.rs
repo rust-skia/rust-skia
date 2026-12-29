@@ -22,7 +22,7 @@ mod r#use;
 
 pub use self::{
     clip_path::ClipPath,
-    container::Container,
+    container::{ChildRef, Container},
     defs::Defs,
     dom::*,
     filter::Filter,

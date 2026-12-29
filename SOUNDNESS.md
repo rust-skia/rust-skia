@@ -134,8 +134,8 @@ rendered on its thread, not even those of another SVG. Doing so ends the process
 render other SVGs.
 
 - **Without it:** a change through one handle freed what another handle had lent out.
-- **Cost:** a copy for each call of a getter. For lists, such as the children of a container, call the
-  getter once before a loop.
+- **Cost:** a copy for each call of a getter. For lists, such as the points of a polygon, call the getter
+  once before a loop. To loop over the children of a container without a copy, use `children_iter()`.
 
 A `Text` has `append_child()`, but no `children()`, because Skia gives no access to them. An earlier
 version of `children()` returned invalid nodes.

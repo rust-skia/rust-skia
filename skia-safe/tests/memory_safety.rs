@@ -527,6 +527,30 @@ fn values_read_from_an_svg_node_survive_a_change_through_another_handle() {
     assert_eq!(group.children().len(), 101);
 }
 
+/// Appending a child can move the list of children in memory.
+#[cfg(feature = "svg")]
+#[test]
+fn svg_children_can_be_appended_while_iterating() {
+    use skia_safe::svg;
+
+    let group = svg::G::default();
+    for opacity in [0.25, 0.5] {
+        let child = svg::Circle::default();
+        child.set_opacity(opacity);
+        group.append_child(child);
+    }
+
+    let mut opacities = Vec::new();
+    for child in group.children_iter() {
+        for _ in 0..100 {
+            group.append_child(svg::Circle::default());
+        }
+        opacities.push(child.opacity());
+    }
+    assert_eq!(opacities, [Some(0.25), Some(0.5)]);
+    assert_eq!(group.children_iter().len(), 202);
+}
+
 /// In Skia, a text is not a container, so it must not be used as one.
 #[cfg(feature = "svg")]
 #[test]
