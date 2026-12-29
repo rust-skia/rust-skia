@@ -1,6 +1,8 @@
 pub mod pdf {
     //! Generating PDF (Portable Document Format) output via Skia's PDF backend (see [`crate::Document`]).
-    use std::{ffi::CString, fmt, io, marker::PhantomData, mem, ptr};
+    use std::ffi::CStr;
+    use std::marker::PhantomData;
+    use std::{fmt, io, mem, ptr};
 
     use skia_bindings::{
         self as sb, SkPDF_AttributeList, SkPDF_DateTime, SkPDF_Metadata, SkPDF_StructureElementNode,
@@ -44,17 +46,12 @@ pub mod pdf {
     /// and an attribute name (e.g. "BBox", "RowSpan", etc.) from PDF32000_2008 14.8.5,
     /// and then a value of the proper type according to the spec.
     ///
-    /// Parameters of type [`CString`] will not be copied and the pointers must remain valid until
+    /// Parameters of type [`CStr`] will not be copied and the pointers must remain valid until
     /// [`crate::Document::close`] or [`crate::Document::abort`] is called.
-    /// Names are expected to be constants and are taken as [`CString`].
-    /// Parameters not taken as [`CString`] will be copied.
+    /// Names are expected to be constants, such as `c"Table"`, and are taken as [`CStr`].
+    /// Parameters not taken as [`CStr`] will be copied.
     impl<'a> AttributeList<'a> {
-        pub fn append_int(
-            &mut self,
-            owner: &'a CString,
-            name: &'a CString,
-            value: i32,
-        ) -> &mut Self {
+        pub fn append_int(&mut self, owner: &'a CStr, name: &'a CStr, value: i32) -> &mut Self {
             unsafe {
                 self.0
                     .native_mut()
@@ -63,12 +60,7 @@ pub mod pdf {
             self
         }
 
-        pub fn append_float(
-            &mut self,
-            owner: &'a CString,
-            name: &'a CString,
-            value: f32,
-        ) -> &mut Self {
+        pub fn append_float(&mut self, owner: &'a CStr, name: &'a CStr, value: f32) -> &mut Self {
             unsafe {
                 self.0
                     .native_mut()
@@ -79,8 +71,8 @@ pub mod pdf {
 
         pub fn append_float_array(
             &mut self,
-            owner: &'a CString,
-            name: &'a CString,
+            owner: &'a CStr,
+            name: &'a CStr,
             value: &[f32],
         ) -> &mut Self {
             unsafe {
@@ -97,9 +89,9 @@ pub mod pdf {
 
         pub fn append_name(
             &mut self,
-            owner: &'a CString,
-            name: &'a CString,
-            value: &'a CString,
+            owner: &'a CStr,
+            name: &'a CStr,
+            value: &'a CStr,
         ) -> &mut Self {
             unsafe {
                 sb::C_SkPDF_AttributeList_appendName(
@@ -114,9 +106,9 @@ pub mod pdf {
 
         pub fn append_text_string(
             &mut self,
-            owner: &'a CString,
-            name: &'a CString,
-            value: &'a CString,
+            owner: &'a CStr,
+            name: &'a CStr,
+            value: &'a CStr,
         ) -> &mut Self {
             unsafe {
                 sb::C_SkPDF_AttributeList_appendTextString(
@@ -131,8 +123,8 @@ pub mod pdf {
 
         pub fn append_node_id_array(
             &mut self,
-            owner: &'a CString,
-            name: &'a CString,
+            owner: &'a CStr,
+            name: &'a CStr,
             node_ids: &[i32],
         ) -> &mut Self {
             unsafe {
@@ -519,9 +511,7 @@ mod tests {
     #[test]
     fn create_attribute_list() {
         let mut _al = pdf::AttributeList::default();
-        let owner = CString::new("Owner").unwrap();
-        let name = CString::new("Name").unwrap();
-        _al.append_float_array(&owner, &name, &[1.0, 2.0, 3.0]);
+        _al.append_float_array(c"Owner", c"Name", &[1.0, 2.0, 3.0]);
     }
 
     #[test]
