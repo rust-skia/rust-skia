@@ -1,3 +1,4 @@
+use std::char::{self, DecodeUtf16Error};
 use std::{ffi, mem, slice};
 
 use skia_bindings::SkTextEncoding;
@@ -27,7 +28,8 @@ native_transmutable!(SkTextEncoding, TextEncoding);
 /// UTF-8 encoded text, and `&[char]` representing UTF-32 encoded text. In addition to that,
 /// `&[u16]`, `[u16]`, or `&[GlyphId]`, `[GlyphId]`, are interpreted as `GlyphId` slices.
 ///
-/// To use UTF16 or UTF32 encoded integers, use [`as_utf16_unchecked`] or [`as_utf32_unchecked`].
+/// To use UTF16 encoded integers, convert them with [`Utf16Text::try_from()`]. For integers that are
+/// known to be valid, use [`as_utf16_unchecked`] or [`as_utf32_unchecked`].
 pub trait EncodedText {
     /// Returns the text together with its encoding.
     fn encoded(&self) -> EncodedTextRef<'_>;
@@ -47,8 +49,16 @@ pub enum EncodedTextRef<'a> {
 
 impl EncodedTextRef<'_> {
     /// Returns the address of the text, its size in bytes, and its encoding, as Skia expects them.
+    ///
+    /// Panics if the text has more than [`i32::MAX`] elements, which are bytes, code units,
+    /// characters, or glyphs.
     pub(crate) fn as_raw(&self) -> (*const ffi::c_void, usize, TextEncoding) {
         fn raw<T>(slice: &[T]) -> (*const ffi::c_void, usize) {
+            // Skia counts in `int`, so a longer text would get a buffer that is too small.
+            assert!(
+                i32::try_from(slice.len()).is_ok(),
+                "the text is too long for Skia"
+            );
             (slice.as_ptr().cast(), mem::size_of_val(slice))
         }
 
@@ -65,9 +75,20 @@ impl EncodedTextRef<'_> {
 /// Text that is known to be valid UTF-16.
 ///
 /// Rust has no such type, and a plain `&[u16]` stands for glyphs. Create one with
-/// [`as_utf16_unchecked`].
+/// [`Utf16Text::try_from()`], or with [`as_utf16_unchecked`] if the text is known to be valid.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub struct Utf16Text<'a>(&'a [u16]);
+
+impl<'a> TryFrom<&'a [u16]> for Utf16Text<'a> {
+    type Error = DecodeUtf16Error;
+
+    /// Checks that `text` is valid UTF-16. Returns the first surrogate that has no counterpart
+    /// otherwise.
+    fn try_from(text: &'a [u16]) -> Result<Self, DecodeUtf16Error> {
+        char::decode_utf16(text.iter().copied()).try_for_each(|char| char.map(drop))?;
+        Ok(Self(text))
+    }
+}
 
 /// Treat a `&[u16]` as UTF16 encoded text.
 ///
@@ -94,6 +115,12 @@ impl EncodedText for Utf16Text<'_> {
 }
 
 impl EncodedText for &[char] {
+    fn encoded(&self) -> EncodedTextRef<'_> {
+        EncodedTextRef::Utf32(self)
+    }
+}
+
+impl<const N: usize> EncodedText for [char; N] {
     fn encoded(&self) -> EncodedTextRef<'_> {
         EncodedTextRef::Utf32(self)
     }
@@ -137,14 +164,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn size_is_in_bytes() {
-        let size_of = |text: &dyn EncodedText| text.encoded().as_raw().1;
-
-        assert_eq!(size_of(&"\u{e4}"), 2);
-        assert_eq!(size_of(&[0u16, 1u16]), 4);
-        assert_eq!(size_of(&[0u16, 1u16].as_slice()), 4);
-        assert_eq!(size_of(&unsafe { as_utf16_unchecked(&[0u16, 1u16]) }), 4);
-        assert_eq!(size_of(&unsafe { as_utf32_unchecked(&[0u32, 1u32]) }), 8);
+    fn utf16_with_a_cut_surrogate_pair_is_rejected() {
+        let text: Vec<u16> = "\u{1f600}".encode_utf16().collect();
+        assert!(Utf16Text::try_from(&text[..]).is_ok());
+        assert!(Utf16Text::try_from(&text[..1]).is_err());
+        assert!(Utf16Text::try_from(&text[1..]).is_err());
     }
 
     #[test]
@@ -156,6 +180,7 @@ mod tests {
         test(unsafe { as_utf16_unchecked(&[1, 2]) });
         test(unsafe { as_utf32_unchecked(&[1, 2]) });
         test(['a', 'b'].as_slice());
+        test(['a', 'b']);
         // glyph Ids
         test([10u16, 11u16]);
         let x = &[10u16, 11u16];

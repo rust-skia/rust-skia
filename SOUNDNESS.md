@@ -171,7 +171,8 @@ implemented for `str`, `String`, `[char]`, and `[GlyphId]`. For UTF-16 there is
 
 - **Without it:** safe code could implement `EncodedText` with any pointer, and Skia read beyond the end
   of incomplete text.
-- **Cost:** none for the usual types.
+- **Cost:** none for the usual types. Text with more than 2³¹ − 1 bytes, characters, or glyphs panics,
+  because Skia would write it into a buffer that is too small.
 
 ### Iterators and handlers of the shaper belong to one text
 
