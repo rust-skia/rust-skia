@@ -129,8 +129,9 @@ now reads the file and is deprecated, so that the compiler points out the change
 ### SVG nodes return copies, and can't be changed while they are rendered
 
 In C++, the getters of an SVG node return references. In Rust, they return copies, and the setters take
-`&self`, because all handles to a node share it. Changing a node from a resource provider while the SVG
-that contains it is rendered ends the process. The provider can still change and render other SVGs.
+`&self`, because all handles to a node share it. A resource provider can't change nodes while an SVG is
+rendered on its thread, not even those of another SVG. Doing so ends the process. The provider can still
+render other SVGs.
 
 - **Without it:** a change through one handle freed what another handle had lent out.
 - **Cost:** a copy for each call of a getter. For lists, such as the children of a container, call the

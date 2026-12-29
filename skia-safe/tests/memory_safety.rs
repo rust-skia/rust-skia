@@ -537,7 +537,7 @@ mod svg_rendering {
     use std::rc::Rc;
 
     use skia_safe::resources::ResourceProvider;
-    use skia_safe::svg::{Dom, G, Length, LengthUnit, Svg, TSpan, Text, TypedNode};
+    use skia_safe::svg::{Dom, G, Length, LengthUnit, TSpan, Text, TypedNode};
     use skia_safe::{Color, Data, FontMgr, Matrix, Typeface};
 
     use super::surface;
@@ -577,17 +577,14 @@ mod svg_rendering {
     }
 
     #[test]
-    fn a_resource_provider_can_change_and_render_another_svg() {
+    fn a_resource_provider_can_render_another_svg() {
         let provider = Provider::default();
         let dom = Dom::from_str(SVG_WITH_IMAGE, provider.clone()).unwrap();
-        let resize_and_render_another = || {
+        let render_another = || {
             let other = Dom::from_str(SVG_WITH_IMAGE, FontMgr::empty()).unwrap();
-            let other_root: Svg = other.root();
-            other_root.set_width(pixels(2.0));
             other.render(surface(Color::WHITE).canvas());
-            other_root.set_width(pixels(3.0));
         };
-        assert!(provider.succeeds_while_rendering(&dom, Rc::new(resize_and_render_another)));
+        assert!(provider.succeeds_while_rendering(&dom, Rc::new(render_another)));
     }
 
     type Action = Rc<dyn Fn()>;

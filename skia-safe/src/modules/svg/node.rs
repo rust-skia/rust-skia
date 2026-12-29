@@ -16,9 +16,7 @@ pub type NodeTag = sb::SkSVGTag;
 /// one handle is visible through all others. Setters therefore need only `&self`, and getters
 /// return copies.
 //
-// This is why a setter with `&self` is sound: no safe function returns a reference into a node, the
-// handles are neither `Send` nor `Sync`, and `assert_not_being_rendered` excludes the references
-// that C++ holds while it renders.
+// The setters are sound only as long as no safe function returns a reference into a node.
 pub type Node = RCHandle<sb::SkSVGNode>;
 
 impl NativeRefCountedBase for sb::SkSVGNode {
@@ -85,14 +83,14 @@ impl Node {
         TypedNode::from_ptr(self.into_ptr())
     }
 
-    /// Panics if an SVG that contains this node is being rendered.
+    /// Panics if this thread is rendering an SVG, which may contain this node.
     ///
     /// Every call that changes a node needs this check, because Skia reads the node's memory while
     /// it calls the resource provider.
     pub(crate) fn assert_not_being_rendered(&self) {
         assert!(
-            !rendering::is_rendered(self.native()),
-            "SVG node changed while it is rendered"
+            !rendering::is_rendering(),
+            "SVG node changed while an SVG is rendered"
         );
     }
 

@@ -96,15 +96,14 @@ impl Dom {
 
     /// Renders the DOM into `canvas`.
     ///
-    /// Until this returns, a resource provider must neither change a node of this SVG nor use
+    /// Until this returns, a resource provider must neither change a node of an SVG nor use
     /// `canvas`. Skia calls the provider in the middle of a draw, and the process aborts if it does.
     pub fn render(&self, canvas: &Canvas) {
         // TODO: may be we should init ICU whenever we expose a Canvas?
         #[cfg(all(feature = "embed-icudtl", feature = "textlayout"))]
         crate::icu::init();
 
-        let root = unsafe { sb::C_SkSVGDOM_getRoot(self.native()) };
-        let _rendering = unsafe { RenderingScope::enter(root.cast()) };
+        let _rendering = RenderingScope::enter();
         unsafe { self.native().render(canvas.lock().ptr()) }
     }
 

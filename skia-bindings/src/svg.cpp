@@ -1,5 +1,4 @@
 #include "bindings.h"
-#include "private_member.h"
 #include "rust_resource_provider.h"
 
 #include "include/core/SkCanvas.h"
@@ -346,90 +345,6 @@ class SkSVGContainerAccessor : public SkSVGContainer {
             return fChildren.data();
         }
 };
-
-namespace {
-
-// `fChildren`: the children of a text, which Skia gives no access to.
-struct TextChildren {
-    using Type = std::vector<sk_sp<SkSVGTextFragment>> SkSVGTextContainer::*;
-    friend Type memberPointer(TextChildren);
-};
-template struct PrivateMember<TextChildren, &SkSVGTextContainer::fChildren>;
-
-template <typename Visitor>
-void forEachChild(const SkSVGNode& node, Visitor visit) {
-    // No `default`, so that the compiler points out a new kind of node.
-    switch (node.tag()) {
-        case SkSVGTag::kCircle:
-        case SkSVGTag::kEllipse:
-        case SkSVGTag::kImage:
-        case SkSVGTag::kLine:
-        case SkSVGTag::kPath:
-        case SkSVGTag::kPolygon:
-        case SkSVGTag::kPolyline:
-        case SkSVGTag::kRect:
-        case SkSVGTag::kTextLiteral:
-        case SkSVGTag::kUse:
-            return;
-
-        case SkSVGTag::kText:
-        case SkSVGTag::kTextPath:
-        case SkSVGTag::kTSpan: {
-            const auto& text = static_cast<const SkSVGTextContainer&>(node);
-            for (const auto& child : text.*memberPointer(TextChildren())) {
-                visit(*child);
-            }
-            return;
-        }
-
-        case SkSVGTag::kClipPath:
-        case SkSVGTag::kDefs:
-        case SkSVGTag::kFeBlend:
-        case SkSVGTag::kFeColorMatrix:
-        case SkSVGTag::kFeComponentTransfer:
-        case SkSVGTag::kFeComposite:
-        case SkSVGTag::kFeDiffuseLighting:
-        case SkSVGTag::kFeDisplacementMap:
-        case SkSVGTag::kFeDistantLight:
-        case SkSVGTag::kFeFlood:
-        case SkSVGTag::kFeFuncA:
-        case SkSVGTag::kFeFuncR:
-        case SkSVGTag::kFeFuncG:
-        case SkSVGTag::kFeFuncB:
-        case SkSVGTag::kFeGaussianBlur:
-        case SkSVGTag::kFeImage:
-        case SkSVGTag::kFeMerge:
-        case SkSVGTag::kFeMergeNode:
-        case SkSVGTag::kFeMorphology:
-        case SkSVGTag::kFeOffset:
-        case SkSVGTag::kFePointLight:
-        case SkSVGTag::kFeSpecularLighting:
-        case SkSVGTag::kFeSpotLight:
-        case SkSVGTag::kFeTurbulence:
-        case SkSVGTag::kFilter:
-        case SkSVGTag::kG:
-        case SkSVGTag::kLinearGradient:
-        case SkSVGTag::kMask:
-        case SkSVGTag::kPattern:
-        case SkSVGTag::kRadialGradient:
-        case SkSVGTag::kStop:
-        case SkSVGTag::kSvg: {
-            const auto& container = static_cast<const SkSVGContainerAccessor&>(node);
-            for (int i = 0; i < container.childrenCount(); ++i) {
-                visit(*container.children()[i]);
-            }
-            return;
-        }
-    }
-}
-
-}  // namespace
-
-// Calls `visit` for each child of `self`, including the ones of a text, which Skia gives no access to.
-extern "C" void C_SkSVGNode_visitChildren(
-    const SkSVGNode* self, void* context, void (*visit)(void* context, const SkSVGNode* child)) {
-    forEachChild(*self, [=](const SkSVGNode& child) { visit(context, &child); });
-}
 
 extern "C" void C_SkSVGContainer_appendChild(SkSVGContainer* self, SkSVGNode* node) {
     self->appendChild(sk_sp<SkSVGNode>(node));
