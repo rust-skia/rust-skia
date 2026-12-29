@@ -299,6 +299,15 @@ impl YUVAPixmaps {
         info: &YUVAInfo,
         pixmaps: &[Pixmap; Self::MAX_PLANES],
     ) -> Option<Self> {
+        // Skia doesn't compare the dimensions, and a clone of larger planes would write past its end.
+        let plane_dimensions = info.plane_dimensions();
+        if !pixmaps
+            .iter()
+            .zip(plane_dimensions)
+            .all(|(pixmap, dimensions)| pixmap.dimensions() == dimensions)
+        {
+            return None;
+        }
         unsafe {
             Self::try_construct(|pms| {
                 sb::C_SkYUVAPixmaps_FromExternalPixmaps(pms, info.native(), pixmaps[0].native());

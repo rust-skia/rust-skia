@@ -77,6 +77,31 @@ fn copied_yuva_pixmaps_are_zeroed_between_the_rows() {
     }
 }
 
+/// A copy has the size that the info describes, so cloning larger planes would write past its end.
+#[test]
+fn external_planes_of_another_size_are_rejected() {
+    let info = YUVAInfo::new(
+        (4, 4),
+        PlaneConfig::Y_U_V,
+        Subsampling::S444,
+        YUVColorSpace::JPEG,
+        None,
+        None,
+    )
+    .unwrap();
+    let is_accepted = |height: i32| {
+        let plane_info = ImageInfo::new((4, height), ColorType::Gray8, AlphaType::Opaque, None);
+        let mut pixels = [(); 3].map(|_| vec![0; plane_info.compute_min_byte_size()]);
+        let [y, u, v] = &mut pixels;
+        let plane = |pixels| Pixmap::new(&plane_info, pixels, 4).unwrap();
+        let planes = [plane(y), plane(u), plane(v), Pixmap::default()];
+        unsafe { YUVAPixmaps::from_external_pixmaps(&info, &planes) }.is_some()
+    };
+
+    assert!(is_accepted(4));
+    assert!(!is_accepted(64));
+}
+
 #[test]
 fn a_deferred_image_gets_the_requested_alpha_type() {
     let png = surface(Color::TRANSPARENT)
