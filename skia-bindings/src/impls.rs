@@ -6,10 +6,11 @@
 //! See also: <https://github.com/rust-lang/rfcs/issues/1880>
 
 use crate::{
-    SkAlphaType, SkBlendMode, SkBlendModeCoeff, SkPath_Verb, SkPathFillType, SkPathVerb,
-    SkYUVColorSpace,
+    SkAlphaType, SkBlendMode, SkBlendModeCoeff, SkCodec_Result, SkPath_Verb, SkPathFillType,
+    SkPathVerb, SkYUVColorSpace,
 };
 use std::ffi::CStr;
+use std::{error, fmt};
 
 impl SkBlendMode {
     pub fn as_coeff(self) -> Option<(SkBlendModeCoeff, SkBlendModeCoeff)> {
@@ -163,3 +164,12 @@ mod d3d {
         }
     }
 }
+
+impl fmt::Display for SkCodec_Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let description = unsafe { CStr::from_ptr(crate::SkCodec_ResultToString(*self)) };
+        f.write_str(&description.to_string_lossy())
+    }
+}
+
+impl error::Error for SkCodec_Result {}

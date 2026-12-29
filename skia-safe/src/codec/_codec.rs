@@ -28,9 +28,7 @@ use crate::{
 pub use sb::SkCodec_Result as Result;
 variant_name!(Result::IncompleteInput);
 
-// TODO: implement Display
-
-/// Readable string representing the error code.
+/// Readable string representing the error code. [`Result`] implements [`fmt::Display`], too.
 pub fn result_to_string(result: Result) -> &'static str {
     unsafe { CStr::from_ptr(skia_bindings::SkCodec_ResultToString(result)) }
         .to_str()
@@ -160,15 +158,20 @@ impl Default for FrameInfo {
 ///
 /// Variants:
 /// - [`ScanlineOrder::TopDown`]: By far the most common, this indicates that the image can be decoded reliably using the scanline decoder, and that rows will be output in the logical order.
-/// - [`ScanlineOrder::BottomUp`]: This indicates that the scanline decoder reliably outputs rows, but they will be returned in reverse order. If the scanline format is `BottomUp`, the [`ScanlineDecode::next_scanline()`] API can be used to determine the actual y-coordinate of the next output row, but the client is not forced to take advantage of this, given that it's not too tough to keep track independently.
+/// - [`ScanlineOrder::BottomUp`]: This indicates that the scanline decoder reliably outputs rows, but
+///   they will be returned in reverse order. If the scanline format is `BottomUp`, the
+///   [`ScanlineDecode::next_scanline()`] API can be used to determine the actual y-coordinate of the
+///   next output row, but the client is not forced to take advantage of this, given that it's not too
+///   tough to keep track independently.
 ///
 ///   For full image decodes, it is safe to get all of the scanlines at once, since the decoder will
 ///   handle inverting the rows as it decodes.
 ///
 ///   For subset decodes and sampling, it is simplest to get and skip scanlines one at a time, using
-///   the [`ScanlineDecode::next_scanline()`] API. It is possible to ask for larger chunks at a time, but this
-///   should be used with caution. As with full image decodes, the decoder will handle inverting the
-///   requested rows, but rows will still be delivered starting from the bottom of the image.
+///   the [`ScanlineDecode::next_scanline()`] API. It is possible to ask for larger chunks at a time,
+///   but this should be used with caution. As with full image decodes, the decoder will handle
+///   inverting the requested rows, but rows will still be delivered starting from the bottom of the
+///   image.
 ///
 ///   Upside down bmps are an example.
 pub use sb::SkCodec_SkScanlineOrder as ScanlineOrder;
@@ -412,14 +415,13 @@ impl Codec<'_> {
     }
 
     /// Decode into the given [`Pixmap`]. See [`Codec::get_pixels_with_options()`] for details.
-    #[allow(clippy::missing_safety_doc)]
-    pub unsafe fn get_pixels_to_pixmap(
+    pub fn get_pixels_to_pixmap(
         &mut self,
-        pixmap: &Pixmap,
+        pixmap: &mut Pixmap,
         options: Option<&Options>,
     ) -> Result {
+        let native_options = options.map(Self::native_options);
         unsafe {
-            let native_options = options.map(Self::native_options);
             sb::SkCodec_getPixels(
                 self.native_ptr(),
                 pixmap.info().native(),
