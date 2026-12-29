@@ -1,4 +1,4 @@
-use super::{DebugAttributes, Length, NodeSubtype, PreserveAspectRatio};
+use super::{DebugAttributes, Length, PreserveAspectRatio, node_subtype};
 use crate::{Rect, Size, prelude::*};
 use skia_bindings as sb;
 
@@ -7,9 +7,7 @@ variant_name!(SvgKind::Inner);
 
 pub type Svg = RCHandle<sb::SkSVGSVG>;
 
-impl NodeSubtype for sb::SkSVGSVG {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGSVG => sb::SkSVGContainer);
 
 impl Default for Svg {
     fn default() -> Self {
@@ -27,7 +25,7 @@ impl DebugAttributes for Svg {
                 .field("y", &self.y())
                 .field("width", &self.width())
                 .field("height", &self.height())
-                .field("preserve_aspect_ratio", self.preserve_aspect_ratio())
+                .field("preserve_aspect_ratio", &self.preserve_aspect_ratio())
                 .field("view_box", &self.view_box()),
         );
     }
@@ -40,12 +38,12 @@ impl Svg {
 
     skia_svg_macros::attrs! {
         SkSVGSVG => {
-            x: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            y: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            width: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            height: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            preserve_aspect_ratio: PreserveAspectRatio [get(value) => PreserveAspectRatio::from_native_ref(value), set(value) => value.into_native()],
-            view_box?: Rect [get(value) => value.map(Rect::from_native_ref), set(value) => value.into_native()]
+            x: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            y: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            width: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            height: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            preserve_aspect_ratio: PreserveAspectRatio [get(value) => PreserveAspectRatio::from_native_ref(value), set(value) => value.native()],
+            view_box?: Rect [get(value) => value.map(Rect::from_native_ref), set(value) => value.native()]
         }
     }
 

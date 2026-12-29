@@ -1,5 +1,6 @@
 use std::fmt;
 
+use super::Iri;
 use crate::{Color as SkColor, prelude::*};
 use skia_bindings as sb;
 
@@ -14,6 +15,17 @@ pub type Fill = Handle<sb::SkSVGColor>;
 impl NativeDrop for sb::SkSVGColor {
     fn drop(&mut self) {
         unsafe { sb::C_SkSVGColor_destruct(self) }
+    }
+}
+
+impl NativeClone for sb::SkSVGColor {
+    fn clone(&self) -> Self {
+        // Only C++ can copy a color, because it counts the references to its variables. The
+        // constructor of a paint does that.
+        let paint =
+            construct(|uninitialized| unsafe { sb::C_SkSVGPaint_Construct1(uninitialized, self) });
+        drop(Iri::from_native_c(paint.fIRI));
+        paint.fColor
     }
 }
 

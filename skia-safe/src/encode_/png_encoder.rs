@@ -8,16 +8,15 @@ use skia_bindings as sb;
 bitflags! {
     #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct FilterFlag: u32 {
-        const ZERO = sb::SkPngEncoder_FilterFlag::kZero as _;
-        const NONE = sb::SkPngEncoder_FilterFlag::kNone as _;
-        const SUB = sb::SkPngEncoder_FilterFlag::kSub as _;
-        const UP = sb::SkPngEncoder_FilterFlag::kUp as _;
-        const AVG = sb::SkPngEncoder_FilterFlag::kAvg as _;
-        const PAETH = sb::SkPngEncoder_FilterFlag::kPaeth as _;
+        const ZERO = sb::SkPngEncoder_FilterFlag_kZero as _;
+        const NONE = sb::SkPngEncoder_FilterFlag_kNone as _;
+        const SUB = sb::SkPngEncoder_FilterFlag_kSub as _;
+        const UP = sb::SkPngEncoder_FilterFlag_kUp as _;
+        const AVG = sb::SkPngEncoder_FilterFlag_kAvg as _;
+        const PAETH = sb::SkPngEncoder_FilterFlag_kPaeth as _;
         const ALL = Self::NONE.bits() | Self::SUB.bits() | Self::UP.bits() | Self::AVG.bits() | Self::PAETH.bits();
     }
 }
-native_transmutable!(sb::SkPngEncoder_FilterFlag, FilterFlag);
 
 /// PNG encoding options.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,7 +78,7 @@ pub fn encode<W: io::Write>(pixmap: &Pixmap, writer: &mut W, options: &Options) 
             stream.stream_ptr(),
             pixmap.native(),
             comments.into_ptr(),
-            options.filter_flags.into_native(),
+            options.filter_flags.bits() as _,
             options.z_lib_level,
         )
     }
@@ -91,7 +90,7 @@ pub fn encode_pixmap(src: &Pixmap, options: &Options) -> Option<crate::Data> {
         sb::C_SkPngEncoder_EncodePixmap(
             src.native(),
             encode::comments::to_data_table(&options.comments)?.into_ptr(),
-            options.filter_flags.into_native(),
+            options.filter_flags.bits() as _,
             options.z_lib_level,
         )
     })
@@ -113,7 +112,7 @@ pub fn encode_image<'a>(
             context.into().native_ptr_or_null_mut(),
             img.native(),
             encode::comments::to_data_table(&options.comments)?.into_ptr(),
-            options.filter_flags.into_native(),
+            options.filter_flags.bits() as _,
             options.z_lib_level,
         )
     })

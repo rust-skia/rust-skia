@@ -89,6 +89,10 @@ extern "C" bool C_SkSVGSVG_parseAndSetAttribute(SkSVGSVG* self, const char* name
     return self->parseAndSetAttribute(name, value);
 }
 
+// The setters below take the value by reference. Many attribute types own a string or another
+// non-trivial member, and passing such a type by value from Rust doesn't match the C++ calling
+// convention.
+
 #define SVG_PRES_ATTR(attr_name, attr_type, attr_inheritable)                    \
 extern "C" bool C_SkSVGNode_has##attr_name(const SkSVGNode& self) {              \
     return self.get##attr_name().isValue();                                      \
@@ -96,20 +100,9 @@ extern "C" bool C_SkSVGNode_has##attr_name(const SkSVGNode& self) {             
 extern "C" const attr_type* C_SkSVGNode_get##attr_name(const SkSVGNode& self) {  \
     return &*self.get##attr_name();                                              \
 }                                                                                \
-extern "C" void C_SkSVGNode_set##attr_name(SkSVGNode* self, const attr_type x) { \
+extern "C" void C_SkSVGNode_set##attr_name(SkSVGNode* self, const attr_type& x) {\
     return self->set##attr_name(SkSVGProperty<attr_type, attr_inheritable>(x));  \
 }                                                                                \
-
-#define SVG_PRES_REF_ATTR(attr_name, attr_type, attr_inheritable)                 \
-extern "C" bool C_SkSVGNode_has##attr_name(const SkSVGNode& self) {               \
-    return self.get##attr_name().isValue();                                       \
-}                                                                                 \
-extern "C" const attr_type* C_SkSVGNode_get##attr_name(const SkSVGNode& self) {   \
-    return &*self.get##attr_name();                                               \
-}                                                                                 \
-extern "C" void C_SkSVGNode_set##attr_name(SkSVGNode* self, const attr_type& x) { \
-    return self->set##attr_name(SkSVGProperty<attr_type, attr_inheritable>(x));   \
-}                                                                                 \
 
 #define SVG_ATTRIBUTE_ARRAY(type, attr_name, attr_type)                    \
 extern "C" size_t C_##type##_get##attr_name##Count(const type& self) {     \
@@ -123,7 +116,7 @@ extern "C" attr_type* C_##type##_get##attr_name(const type& self) {        \
 extern "C" const attr_type* C_##type##_get##attr_name(const type& self) {  \
     return &self.get##attr_name();                                         \
 }                                                                          \
-extern "C" void C_##type##_set##attr_name(type* self, const attr_type x) { \
+extern "C" void C_##type##_set##attr_name(type* self, const attr_type& x) {\
     return self->set##attr_name(x);                                        \
 }                                                                          \
 
@@ -134,7 +127,7 @@ extern "C" bool C_##type##_has##attr_name(const type& self) {              \
 extern "C" const attr_type* C_##type##_get##attr_name(const type& self) {  \
     return &*self.get##attr_name();                                        \
 }                                                                          \
-extern "C" void C_##type##_set##attr_name(type* self, const attr_type x) { \
+extern "C" void C_##type##_set##attr_name(type* self, const attr_type& x) {\
     return self->set##attr_name(x);                                        \
 }                                                                          \
 
@@ -341,7 +334,7 @@ extern "C" void C_SkSVGColor_Construct1(SkSVGColor* uninitialized, const SkSVGCo
     new(uninitialized)SkSVGColor(color);
 }
 
-// Hacky way to access the SkSVGContainer::fChildren property (should be safe)
+// Makes the protected `SkSVGContainer::fChildren` readable.
 class SkSVGContainerAccessor : public SkSVGContainer {
     public:
         int childrenCount() const {
@@ -354,6 +347,10 @@ class SkSVGContainerAccessor : public SkSVGContainer {
 };
 
 extern "C" void C_SkSVGContainer_appendChild(SkSVGContainer* self, SkSVGNode* node) {
+    self->appendChild(sk_sp<SkSVGNode>(node));
+}
+
+extern "C" void C_SkSVGTextContainer_appendChild(SkSVGTextContainer* self, SkSVGNode* node) {
     self->appendChild(sk_sp<SkSVGNode>(node));
 }
 
@@ -396,13 +393,13 @@ SVG_PRES_ATTR(Color                    , SkSVGColorType,  true)
 SVG_PRES_ATTR(ColorInterpolation       , SkSVGColorspace, true)
 SVG_PRES_ATTR(ColorInterpolationFilters, SkSVGColorspace, true)
 SVG_PRES_ATTR(FillRule                 , SkSVGFillRule,   true)
-SVG_PRES_REF_ATTR(Fill                 , SkSVGPaint,      true)
+SVG_PRES_ATTR(Fill                     , SkSVGPaint,      true)
 SVG_PRES_ATTR(FillOpacity              , SkSVGNumberType, true)
 SVG_PRES_ATTR(FontFamily               , SkSVGFontFamily, true)
 SVG_PRES_ATTR(FontSize                 , SkSVGFontSize,   true)
 SVG_PRES_ATTR(FontStyle                , SkSVGFontStyle,  true)
 SVG_PRES_ATTR(FontWeight               , SkSVGFontWeight, true)
-SVG_PRES_REF_ATTR(Stroke               , SkSVGPaint,      true)
+SVG_PRES_ATTR(Stroke                   , SkSVGPaint,      true)
 SVG_PRES_ATTR(StrokeLineCap            , SkSVGLineCap,    true)
 SVG_PRES_ATTR(StrokeLineJoin           , SkSVGLineJoin,   true)
 SVG_PRES_ATTR(StrokeMiterLimit         , SkSVGNumberType, true)
@@ -412,16 +409,16 @@ SVG_PRES_ATTR(TextAnchor               , SkSVGTextAnchor, true)
 SVG_PRES_ATTR(Visibility               , SkSVGVisibility, true)
 
 // not inherited
-SVG_PRES_REF_ATTR(ClipPath             , SkSVGFuncIRI   , false)
+SVG_PRES_ATTR(ClipPath                 , SkSVGFuncIRI   , false)
 SVG_PRES_ATTR(Display                  , SkSVGDisplay   , false)
-SVG_PRES_REF_ATTR(Mask                 , SkSVGFuncIRI   , false)
-SVG_PRES_REF_ATTR(Filter               , SkSVGFuncIRI   , false)
+SVG_PRES_ATTR(Mask                     , SkSVGFuncIRI   , false)
+SVG_PRES_ATTR(Filter                   , SkSVGFuncIRI   , false)
 SVG_PRES_ATTR(Opacity                  , SkSVGNumberType, false)
-SVG_PRES_REF_ATTR(StopColor            , SkSVGColor     , false)
+SVG_PRES_ATTR(StopColor                , SkSVGColor     , false)
 SVG_PRES_ATTR(StopOpacity              , SkSVGNumberType, false)
-SVG_PRES_REF_ATTR(FloodColor           , SkSVGColor     , false)
+SVG_PRES_ATTR(FloodColor               , SkSVGColor     , false)
 SVG_PRES_ATTR(FloodOpacity             , SkSVGNumberType, false)
-SVG_PRES_REF_ATTR(LightingColor        , SkSVGColor     , false)
+SVG_PRES_ATTR(LightingColor            , SkSVGColor     , false)
 
 #define SVG_MAKE(type)               \
 extern "C" type* C_##type##_Make() { \

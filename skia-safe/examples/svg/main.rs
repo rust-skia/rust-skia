@@ -58,7 +58,7 @@ fn main() {
         </svg>"#;
 
     let dom = Dom::from_bytes(data.as_bytes(), FontMgr::default()).unwrap();
-    let mut root = dom.root();
+    let root = dom.root();
 
     println!("{:?}", root.intrinsic_size());
 

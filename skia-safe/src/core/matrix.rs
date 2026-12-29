@@ -100,6 +100,8 @@ impl IndexMut<AffineMember> for Matrix {
 
 impl IndexMut<usize> for Matrix {
     fn index_mut(&mut self, index: usize) -> &mut Self::Output {
+        // Skia would read past the end of the matrix.
+        assert!(index < self.mat.len());
         unsafe { &mut *sb::C_SkMatrix_SubscriptMut(self.native_mut(), index) }
     }
 }

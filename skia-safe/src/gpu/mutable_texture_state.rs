@@ -19,6 +19,8 @@ impl NativeRefCountedBase for skgpu_MutableTextureState {
     type Base = SkRefCntBase;
 }
 
+unsafe impl NativeSendWhenUnique for skgpu_MutableTextureState {}
+
 impl Default for MutableTextureState {
     fn default() -> Self {
         MutableTextureState::from_ptr(unsafe { sb::C_MutableTextureState_Construct() }).unwrap()

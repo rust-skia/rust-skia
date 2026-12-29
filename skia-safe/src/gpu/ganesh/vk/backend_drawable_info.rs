@@ -31,8 +31,16 @@ impl BackendDrawableInfo {
         Self::construct(|di| unsafe { sb::C_GrBackendDrawableInfo_Construct(di) })
     }
 
+    /// Creates a [`BackendDrawableInfo`] from the Vulkan objects that a [`crate::Drawable`] draws
+    /// with.
+    ///
+    /// # Safety
+    ///
+    /// The command buffer, the render pass, and the rectangle that `info` points to must be valid,
+    /// match the other fields of `info`, and stay valid for as long as the returned value or a
+    /// clone of it is used to draw. The fields of `info` are public, so Skia can't check them.
     #[cfg(feature = "vulkan")]
-    pub fn from_vk(info: &vk::DrawableInfo) -> Self {
+    pub unsafe fn from_vk(info: &vk::DrawableInfo) -> Self {
         Self::construct(|di| unsafe { sb::C_GrBackendDrawableInfo_Construct2(di, info.native()) })
     }
 

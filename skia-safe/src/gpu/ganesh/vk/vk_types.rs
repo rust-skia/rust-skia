@@ -57,7 +57,10 @@ impl Default for ImageInfo {
 
 impl ImageInfo {
     /// # Safety
-    /// The Vulkan `image` and `alloc` must outlive the lifetime of the ImageInfo returned.
+    ///
+    /// The Vulkan `image` and the memory of `alloc` must stay alive until the returned value, its
+    /// copies, the handles created from them, and the surfaces and images that wrap these handles are
+    /// dropped. None of them keeps the image alive.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn new(
         image: vk::Image,
@@ -93,7 +96,8 @@ impl ImageInfo {
     }
 
     /// # Safety
-    /// The Vulkan `info.image` and `info.alloc` must outlive the lifetime of the ImageInfo returned.
+    ///
+    /// The requirements of [`Self::new`] apply to the image and the memory of `info`.
     pub unsafe fn from_info(info: &ImageInfo, layout: vk::ImageLayout) -> Self {
         unsafe {
             Self::new(
@@ -112,7 +116,8 @@ impl ImageInfo {
     }
 
     /// # Safety
-    /// The Vulkan `info.image` and `info.alloc` must outlive the lifetime of the ImageInfo returned.
+    ///
+    /// The requirements of [`Self::new`] apply to the image and the memory of `info`.
     pub unsafe fn from_info_with_queue_index(
         info: &ImageInfo,
         layout: vk::ImageLayout,
@@ -141,7 +146,8 @@ impl ImageInfo {
     }
 
     /// # Safety
-    /// `image` must outlive usages of `self`.
+    ///
+    /// The requirements of [`Self::new`] apply to `image`.
     pub unsafe fn set_image(&mut self, image: vk::Image) {
         self.image = image
     }
@@ -151,7 +157,8 @@ impl ImageInfo {
     }
 
     /// # Safety
-    /// `alloc` must outlive usages of `self`.
+    ///
+    /// The requirements of [`Self::new`] apply to `alloc`.
     pub unsafe fn set_alloc(&mut self, alloc: Alloc) {
         self.alloc = alloc;
     }

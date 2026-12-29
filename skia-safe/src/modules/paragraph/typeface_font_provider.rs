@@ -1,15 +1,10 @@
-use crate::{
-    FontMgr, FontStyleSet, Typeface,
-    interop::{self, AsStr},
-    prelude::*,
-};
+use crate::interop::{self, AsStr};
+use crate::prelude::*;
+use crate::{FontMgr, FontStyleSet, Typeface};
 use skia_bindings as sb;
-use std::{
-    fmt,
-    mem::transmute,
-    ops::{Deref, DerefMut},
-    ptr,
-};
+use std::mem::transmute;
+use std::ops::Deref;
+use std::{fmt, ptr};
 
 pub type TypefaceFontStyleSet = RCHandle<sb::skia_textlayout_TypefaceFontStyleSet>;
 require_base_type!(sb::skia_textlayout_TypefaceFontStyleSet, sb::SkFontStyleSet);
@@ -22,12 +17,6 @@ impl Deref for TypefaceFontStyleSet {
     type Target = FontStyleSet;
     fn deref(&self) -> &Self::Target {
         unsafe { transmute_ref(self) }
-    }
-}
-
-impl DerefMut for TypefaceFontStyleSet {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        unsafe { transmute_ref_mut(self) }
     }
 }
 
@@ -72,12 +61,6 @@ impl Deref for TypefaceFontProvider {
     type Target = FontMgr;
     fn deref(&self) -> &Self::Target {
         unsafe { transmute_ref(self) }
-    }
-}
-
-impl DerefMut for TypefaceFontProvider {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        unsafe { transmute_ref_mut(self) }
     }
 }
 

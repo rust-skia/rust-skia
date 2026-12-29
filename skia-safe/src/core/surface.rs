@@ -1,16 +1,19 @@
 //! Describes a drawing destination: a [`Surface`] manages the pixels or GPU resources that a
 //! [`crate::Canvas`] draws into.
 
-use std::{fmt, ptr};
+use std::marker::PhantomData;
+use std::{error, fmt, ptr};
 
 use skia_bindings::{self as sb, SkRefCntBase, SkSurface};
 
 use crate::gpu;
 use crate::image::read_pixels_callback;
+use crate::pixel_views;
 use crate::prelude::*;
+use crate::recorder::{self, recorder_type};
 use crate::{
-    Bitmap, Canvas, ColorSpace, IPoint, IRect, ISize, Image, ImageInfo, Paint, Pixmap, Point,
-    SamplingOptions, SurfaceProps, YUVColorSpace,
+    Bitmap, Canvas, ColorSpace, IPoint, IRect, ISize, Image, ImageInfo, Paint, Pixmap, PixmapView,
+    Point, ReadPixelsError, SamplingOptions, SurfaceProps, YUVColorSpace,
 };
 
 pub use crate::image::{AsyncReadResult, RescaleGamma, RescaleMode};
@@ -20,8 +23,9 @@ pub mod surfaces {
     //! surfaces.
     use skia_bindings::{self as sb};
 
+    use super::WrappedSurface;
     use crate::prelude::*;
-    use crate::{ISize, ImageInfo, Surface, SurfaceProps};
+    use crate::{ISize, ImageInfo, Pixmap, Surface, SurfaceProps};
 
     pub use sb::SkSurfaces_BackendSurfaceAccess as BackendSurfaceAccess;
     variant_name!(BackendSurfaceAccess::Present);
@@ -117,33 +121,43 @@ pub mod surfaces {
     /// * `surface_props` - LCD striping orientation and setting for device independent fonts; may
     ///                      be `None`
     ///
-    /// Returns: [`Surface`] if all parameters are valid; otherwise, `None`
+    /// Returns: [`WrappedSurface`] if all parameters are valid; otherwise, `None`
     pub fn wrap_pixels<'pixels>(
         image_info: &ImageInfo,
         pixels: &'pixels mut [u8],
         row_bytes: impl Into<Option<usize>>,
         surface_props: Option<&SurfaceProps>,
-    ) -> Option<Borrows<'pixels, Surface>> {
+    ) -> Option<WrappedSurface<'pixels>> {
         let row_bytes = row_bytes
             .into()
             .unwrap_or_else(|| image_info.min_row_bytes());
 
-        if pixels.len() < image_info.compute_byte_size(row_bytes) {
-            return None;
-        };
+        wrap_pixmap(Pixmap::new(image_info, pixels, row_bytes)?, surface_props)
+    }
 
+    /// Allocates a raster [`Surface`] that draws directly into the pixels of `pixmap`, for example
+    /// into a [`crate::Bitmap`] or a part of it. See [`wrap_pixels()`].
+    ///
+    /// - `pixmap` pixels to draw into, for example from [`crate::Bitmap::peek_pixels_mut()`]
+    /// - `surface_props` LCD striping orientation and setting for device independent fonts
+    ///
+    /// Returns `None` if a raster surface doesn't support the [`ImageInfo`] of `pixmap`.
+    // By value, because the surface needs the pixels for `'pixels`.
+    pub fn wrap_pixmap<'pixels>(
+        pixmap: Pixmap<'pixels>,
+        surface_props: Option<&SurfaceProps>,
+    ) -> Option<WrappedSurface<'pixels>> {
         Surface::from_ptr(unsafe {
             sb::C_SkSurfaces_WrapPixels(
-                image_info.native(),
-                pixels.as_mut_ptr() as _,
-                row_bytes,
+                pixmap.info().native(),
+                pixmap.writable_addr(),
+                pixmap.row_bytes(),
                 surface_props.native_ptr_or_null(),
             )
         })
-        .map(move |surface| surface.borrows(pixels))
+        .map(WrappedSurface::new)
     }
 
-    // TODO: WrapPixels(&Pixmap)
     // TODO: WrapPixelsReleaseProc()?
 }
 
@@ -166,6 +180,22 @@ require_type_equality!(sb::SkSurface_INHERITED, sb::SkRefCnt);
 
 impl NativeRefCountedBase for SkSurface {
     type Base = SkRefCntBase;
+}
+
+// Surfaces on the GPU share their context with the sending thread. A raster surface shares only its
+// pixels, and only with images. Skia copies them before the surface changes while an image exists.
+unsafe impl ConditionallySend for Surface {
+    fn can_send(&self) -> bool {
+        self.is_unique() && self.is_raster()
+    }
+}
+
+impl Surface {
+    /// Returns `true` if the pixels of the surface are in main memory.
+    fn is_raster(&self) -> bool {
+        let recorder = unsafe { self.native().baseRecorder().as_ref() };
+        recorder.is_some_and(|recorder| recorder_type(recorder) == recorder::Type::CPU)
+    }
 }
 
 impl fmt::Debug for Surface {
@@ -207,7 +237,7 @@ impl Surface {
         pixels: &'pixels mut [u8],
         row_bytes: impl Into<Option<usize>>,
         surface_props: Option<&SurfaceProps>,
-    ) -> Option<Borrows<'pixels, Surface>> {
+    ) -> Option<WrappedSurface<'pixels>> {
         surfaces::wrap_pixels(image_info, pixels, row_bytes, surface_props)
     }
 
@@ -316,7 +346,7 @@ impl Surface {
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Surface_notifyContentWillChange>
     pub fn notify_content_will_change(&mut self, mode: ContentChangeMode) -> &mut Self {
-        unsafe { self.native_mut().notifyContentWillChange(mode) }
+        unsafe { self.native_mut_for_writing().notifyContentWillChange(mode) }
         self
     }
 }
@@ -382,7 +412,7 @@ impl Surface {
     ) -> bool {
         unsafe {
             sb::C_SkSurface_replaceBackendTexture(
-                self.native_mut(),
+                self.native_mut_for_writing(),
                 backend_texture.native(),
                 origin,
                 mode.into().unwrap_or(ContentChangeMode::Retain),
@@ -444,7 +474,7 @@ impl Surface {
     /// Example (C++): <https://fiddle.skia.org/c/@Surface_makeImageSnapshot>
     pub fn image_snapshot(&mut self) -> Image {
         Image::from_ptr(unsafe {
-            sb::C_SkSurface_makeImageSnapshot(self.native_mut(), ptr::null())
+            sb::C_SkSurface_makeImageSnapshot(self.native_mut_for_reading(), ptr::null())
         })
         .unwrap()
     }
@@ -461,7 +491,9 @@ impl Surface {
     /// This API can be more performant than [`Self::image_snapshot()`] as it never does an internal copy
     /// of the data assuming the user frees either the [`Image`] or [`Surface`] as described above.
     pub fn make_temporary_image(&mut self) -> Option<Image> {
-        Image::from_ptr(unsafe { sb::C_SkSurface_makeTemporaryImage(self.native_mut()) })
+        Image::from_ptr(unsafe {
+            sb::C_SkSurface_makeTemporaryImage(self.native_mut_for_reading())
+        })
     }
 
     // TODO: combine this function with image_snapshot and make bounds optional()?
@@ -476,8 +508,9 @@ impl Surface {
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Surface_makeImageSnapshot_2>
     pub fn image_snapshot_with_bounds(&mut self, bounds: impl AsRef<IRect>) -> Option<Image> {
+        let bounds = bounds.as_ref();
         Image::from_ptr(unsafe {
-            sb::C_SkSurface_makeImageSnapshot(self.native_mut(), bounds.as_ref().native())
+            sb::C_SkSurface_makeImageSnapshot(self.native_mut_for_reading(), bounds.native())
         })
     }
 
@@ -502,9 +535,17 @@ impl Surface {
     ) {
         let offset = offset.into();
         let sampling = sampling.into();
+        // A picture that records this draw must not change with the surface, so it gets an image
+        // that keeps its pixels.
+        if self.is_raster() {
+            if let Some(image) = self.make_temporary_image() {
+                canvas.draw_image_with_sampling_options(image, offset, sampling, paint);
+            }
+            return;
+        }
         unsafe {
-            self.native_mut().draw(
-                canvas.native_ptr(),
+            self.native_mut_for_reading().draw(
+                canvas.lock().ptr(),
                 offset.x,
                 offset.y,
                 sampling.native(),
@@ -513,16 +554,49 @@ impl Surface {
         }
     }
 
-    /// Copies [`Surface`] pixel address, row bytes, and [`ImageInfo`] to [`Pixmap`], if address
-    /// is available, and returns `Some(Pixmap)`. If pixel address is not available, return `None`
-    /// and leave [`Pixmap`] unchanged.
+    /// Returns the pixels of [`Surface`] for reading, or `None` if the pixel address is not
+    /// available.
     ///
-    /// pixmap contents become invalid on any future change to [`Surface`].
+    /// Every call that may change the pixels panics until the returned [`PixmapView`] is dropped,
+    /// also one through a clone of this [`Surface`].
+    ///
+    /// Use [`Self::peek_pixels_mut()`] to write to the pixels.
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Surface_peekPixels>
-    pub fn peek_pixels(&mut self) -> Option<Pixmap> {
-        let mut pm = Pixmap::default();
-        unsafe { self.native_mut().peekPixels(pm.native_mut()) }.then_some(pm)
+    // `&self`, so that one expression can compare the pixels of two views. The count of the open
+    // views in the canvas prevents changes through a clone.
+    pub fn peek_pixels(&self) -> Option<PixmapView<'_>> {
+        unsafe { Canvas::borrow_from_native((*self.native_mut_force()).getCanvas()) }.peek_pixels()
+    }
+
+    /// Returns the pixels of [`Surface`] for reading and writing. This is a rust-skia specific
+    /// function.
+    ///
+    /// Copies the pixels first if a snapshot shares them, so that the snapshot does not change.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SurfaceNotWritable`] with the reason why the pixels can't be written.
+    pub fn peek_pixels_mut(&mut self) -> Result<Pixmap<'_>, SurfaceNotWritable> {
+        use SurfaceNotWritable::{Cloned, LayerActive, NoPixels};
+
+        if !unsafe { NativeRefCounted::unique(self.native()) } {
+            return Err(Cloned);
+        }
+        let canvas = self.canvas();
+        if canvas.peek_pixels().is_none() {
+            return Err(NoPixels);
+        }
+        // Writing must not change earlier snapshots. `accessTopLayerPixels()` separates them from
+        // the surface, which moves its pixels, so the address is read afterwards.
+        canvas.access_top_layer_pixels().ok_or(LayerActive)?;
+        let base_addr = canvas.peek_pixels().ok_or(NoPixels)?.addr();
+        let mut top_layer = canvas.access_top_layer_pixels().ok_or(LayerActive)?;
+        if top_layer.pixels_mut().as_ptr().cast() != base_addr {
+            return Err(LayerActive);
+        }
+        // Nothing else can draw into the borrowed pixels, because the surface has no other handle.
+        unsafe { top_layer.into_unlocked_pixmap() }.ok_or(NoPixels)
     }
 
     // TODO: why is self mut?
@@ -559,9 +633,12 @@ impl Surface {
     /// Returns: `true` if pixels were copied
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Surface_readPixels>
-    pub fn read_pixels_to_pixmap(&mut self, dst: &Pixmap, src: impl Into<IPoint>) -> bool {
+    pub fn read_pixels_to_pixmap(&mut self, dst: &mut Pixmap, src: impl Into<IPoint>) -> bool {
         let src = src.into();
-        unsafe { self.native_mut().readPixels(dst.native(), src.x, src.y) }
+        unsafe {
+            self.native_mut_for_reading()
+                .readPixels(dst.native(), src.x, src.y)
+        }
     }
 
     /// Copies [`crate::Rect`] of pixels from [`Canvas`] into `dst_pixels`.
@@ -607,7 +684,7 @@ impl Surface {
         }
         let src = src.into();
         unsafe {
-            self.native_mut().readPixels1(
+            self.native_mut_for_reading().readPixels1(
                 dst_info.native(),
                 dst_pixels.as_mut_ptr() as _,
                 dst_row_bytes,
@@ -618,7 +695,6 @@ impl Surface {
     }
 
     // TODO: why is self mut?
-    // TODO: why is Bitmap immutable?
 
     /// Copies [`crate::Rect`] of pixels from [`Surface`] into bitmap.
     ///
@@ -639,22 +715,33 @@ impl Surface {
     ///
     /// Pass negative values for `src.x` or `src.y` to offset pixels across or down destination.
     ///
-    /// Does not copy, and returns `false` if:
-    /// - Source and destination rectangles do not intersect.
-    /// - [`Surface`] pixels could not be converted to `dst.color_type()` or `dst.alpha_type()`.
-    /// - dst pixels could not be allocated.
-    /// - `dst.row_bytes()` is too small to contain one row of pixels.
-    ///
-    /// * `dst` - storage for pixels copied from [`Surface`]
+    /// * `bitmap` - storage for pixels copied from [`Surface`]
     /// * `src.x` - offset into readable pixels on x-axis; may be negative
     /// * `src.y` - offset into readable pixels on y-axis; may be negative
     ///
-    /// Returns: `true` if pixels were copied
-    ///
     /// Example (C++): <https://fiddle.skia.org/c/@Surface_readPixels_3>
-    pub fn read_pixels_to_bitmap(&mut self, bitmap: &Bitmap, src: impl Into<IPoint>) -> bool {
+    ///
+    /// # Errors
+    ///
+    /// Does not copy, and returns [`ReadPixelsError::NotWritable`] if the pixels of `bitmap` can't
+    /// be written, or [`ReadPixelsError::NotRead`] if:
+    /// - Source and destination rectangles do not intersect.
+    /// - [`Surface`] pixels are not readable.
+    /// - [`Surface`] pixels could not be converted to `bitmap.color_type()` or
+    ///   `bitmap.alpha_type()`.
+    /// - `bitmap.row_bytes()` is too small to contain one row of pixels.
+    pub fn read_pixels_to_bitmap(
+        &mut self,
+        bitmap: &mut Bitmap,
+        src: impl Into<IPoint>,
+    ) -> Result<(), ReadPixelsError> {
+        bitmap.check_writable()?;
         let src = src.into();
-        unsafe { self.native_mut().readPixels2(bitmap.native(), src.x, src.y) }
+        let read = unsafe {
+            self.native_mut_for_reading()
+                .readPixels2(bitmap.native(), src.x, src.y)
+        };
+        read.then_some(()).ok_or(ReadPixelsError::NotRead)
     }
 
     /// Makes surface pixel data available to caller, possibly asynchronously. It can also rescale
@@ -684,7 +771,8 @@ impl Surface {
     ///
     /// `callback` is called exactly once: before this function returns, from
     /// [`crate::gpu::DirectContext::check_async_work_completion()`], or when the context is
-    /// dropped. A panic in `callback` aborts the process.
+    /// dropped. A panic in `callback` aborts the process. `callback` must be [`Send`] because a
+    /// GPU-backed [`Image`] can drop the context on another thread.
     ///
     /// - `info` info of the requested pixels
     /// - `src_rect` subrectangle of surface to read
@@ -698,14 +786,15 @@ impl Surface {
         src_rect: impl AsRef<IRect>,
         rescale_gamma: RescaleGamma,
         rescale_mode: RescaleMode,
-        callback: impl FnOnce(Option<AsyncReadResult>) + 'static,
+        callback: impl FnOnce(Option<AsyncReadResult>) + Send + 'static,
     ) {
+        let src_rect = src_rect.as_ref();
         let (callback, context) = read_pixels_callback(callback);
         unsafe {
             sb::C_SkSurface_asyncRescaleAndReadPixels(
-                self.native_mut(),
+                self.native_mut_for_reading(),
                 info.native(),
-                src_rect.as_ref().native(),
+                src_rect.native(),
                 rescale_gamma,
                 rescale_mode,
                 callback,
@@ -733,8 +822,9 @@ impl Surface {
     ///
     /// `callback` is called exactly once: before this function returns, from
     /// [`crate::gpu::DirectContext::check_async_work_completion()`], or when the context is
-    /// dropped. A panic in `callback` aborts the process. Raster and Graphite surfaces do not
-    /// support this read and call back with `None`.
+    /// dropped. A panic in `callback` aborts the process. `callback` must be [`Send`] because a
+    /// GPU-backed [`Image`] can drop the context on another thread. Raster and Graphite surfaces do
+    /// not support this read and call back with `None`.
     ///
     /// - `yuv_color_space` The transformation from RGB to YUV. Applied to the resized image
     ///   after it is converted to `dst_color_space`.
@@ -754,16 +844,19 @@ impl Surface {
         dst_size: impl Into<ISize>,
         rescale_gamma: RescaleGamma,
         rescale_mode: RescaleMode,
-        callback: impl FnOnce(Option<AsyncReadResult>) + 'static,
+        callback: impl FnOnce(Option<AsyncReadResult>) + Send + 'static,
     ) {
+        let dst_color_space = dst_color_space.into();
+        let src_rect = src_rect.as_ref();
+        let dst_size = dst_size.into();
         let (callback, context) = read_pixels_callback(callback);
         unsafe {
             sb::C_SkSurface_asyncRescaleAndReadPixelsYUV420(
-                self.native_mut(),
+                self.native_mut_for_reading(),
                 yuv_color_space,
-                dst_color_space.into().into_ptr_or_null(),
-                src_rect.as_ref().native(),
-                dst_size.into().native(),
+                dst_color_space.into_ptr_or_null(),
+                src_rect.native(),
+                dst_size.native(),
                 rescale_gamma,
                 rescale_mode,
                 callback,
@@ -784,16 +877,19 @@ impl Surface {
         dst_size: impl Into<ISize>,
         rescale_gamma: RescaleGamma,
         rescale_mode: RescaleMode,
-        callback: impl FnOnce(Option<AsyncReadResult>) + 'static,
+        callback: impl FnOnce(Option<AsyncReadResult>) + Send + 'static,
     ) {
+        let dst_color_space = dst_color_space.into();
+        let src_rect = src_rect.as_ref();
+        let dst_size = dst_size.into();
         let (callback, context) = read_pixels_callback(callback);
         unsafe {
             sb::C_SkSurface_asyncRescaleAndReadPixelsYUVA420(
-                self.native_mut(),
+                self.native_mut_for_reading(),
                 yuv_color_space,
-                dst_color_space.into().into_ptr_or_null(),
-                src_rect.as_ref().native(),
-                dst_size.into().native(),
+                dst_color_space.into_ptr_or_null(),
+                src_rect.native(),
+                dst_size.native(),
                 rescale_gamma,
                 rescale_mode,
                 callback,
@@ -818,7 +914,10 @@ impl Surface {
     /// Example (C++): <https://fiddle.skia.org/c/@Surface_writePixels>
     pub fn write_pixels_from_pixmap(&mut self, src: &Pixmap, dst: impl Into<IPoint>) {
         let dst = dst.into();
-        unsafe { self.native_mut().writePixels(src.native(), dst.x, dst.y) }
+        unsafe {
+            self.native_mut_for_writing()
+                .writePixels(src.native(), dst.x, dst.y)
+        }
     }
 
     /// Copies [`crate::Rect`] of pixels from the src [`Bitmap`] to the [`Surface`].
@@ -838,7 +937,7 @@ impl Surface {
     pub fn write_pixels_from_bitmap(&mut self, bitmap: &Bitmap, dst: impl Into<IPoint>) {
         let dst = dst.into();
         unsafe {
-            self.native_mut()
+            self.native_mut_for_writing()
                 .writePixels1(bitmap.native(), dst.x, dst.y)
         }
     }
@@ -885,6 +984,172 @@ impl Surface {
     }
 }
 
+impl Surface {
+    /// Returns the native surface for calls that may change, replace, or free its pixels.
+    ///
+    /// Convert the arguments of the call first, because a conversion such as `as_ref()` can run code
+    /// of the caller that opens a view.
+    ///
+    /// Panics if a view of the pixels is open.
+    fn native_mut_for_writing(&mut self) -> &mut SkSurface {
+        let native = self.native_mut();
+        // The canvas counts the views of the surface, too.
+        unsafe { pixel_views::assert_none_open(native.getCanvas()) };
+        native
+    }
+
+    /// Returns the native surface for calls that read its pixels.
+    ///
+    /// Convert the arguments of the call first, because a conversion such as `as_ref()` can run code
+    /// of the caller that opens a view.
+    ///
+    /// Panics if a writable view of the pixels is open.
+    fn native_mut_for_reading(&mut self) -> &mut SkSurface {
+        let native = self.native_mut();
+        unsafe { pixel_views::assert_readable(native.getCanvas()) };
+        native
+    }
+}
+
+/// Why the pixels of a [`Surface`] can't be written directly.
+///
+/// Returned by [`Surface::peek_pixels_mut()`].
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum SurfaceNotWritable {
+    /// The pixels are not in main memory, for example because this is a GPU surface.
+    NoPixels,
+    /// A clone of the [`Surface`] exists, which could draw into the pixels.
+    Cloned,
+    /// A layer of [`Canvas::save_layer()`] is not restored yet.
+    ///
+    /// Also returned if there is not enough memory to copy the pixels that a snapshot shares.
+    LayerActive,
+}
+
+impl fmt::Display for SurfaceNotWritable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoPixels => "the surface has no pixels in main memory",
+            Self::Cloned => "a clone of the surface exists, drop it first",
+            Self::LayerActive => "a layer of the surface is active, restore it first",
+        })
+    }
+}
+
+impl error::Error for SurfaceNotWritable {}
+
+/// A [`Surface`] that draws into borrowed pixels.
+///
+/// It has the methods of [`Surface`], but it can neither be cloned nor passed as a [`Surface`],
+/// because a [`Surface`] can outlive the pixels.
+///
+/// Write a function that draws into any surface with a [`Canvas`] parameter. To keep the pixels in a
+/// struct, store the buffer, and wrap it each time you draw.
+///
+/// Returned by [`surfaces::wrap_pixels()`] and [`surfaces::wrap_pixmap()`].
+pub struct WrappedSurface<'pixels> {
+    surface: Surface,
+    pd: PhantomData<&'pixels mut [u8]>,
+}
+
+impl fmt::Debug for WrappedSurface<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.surface.fmt(f)
+    }
+}
+
+impl WrappedSurface<'_> {
+    fn new(surface: Surface) -> Self {
+        Self {
+            surface,
+            pd: PhantomData,
+        }
+    }
+
+    /// Returns the [`Surface`] without the borrow of the pixels.
+    ///
+    /// # Safety
+    ///
+    /// The pixels must stay valid, and nothing else may access them, until the returned [`Surface`]
+    /// and all its clones are dropped.
+    pub unsafe fn release(self) -> Surface {
+        self.surface
+    }
+}
+
+/// Implements methods of [`Surface`] on [`WrappedSurface`].
+///
+/// `Deref` can't replace this, because it would hand out the [`Surface`]. Safe code could then clone
+/// it or swap it out, and keep it longer than the pixels.
+macro_rules! forward_to_surface {
+    ($(fn $name:ident($receiver:ty $(, $arg:ident: $ty:ty)*) $(-> $ret:ty)?;)*) => {
+        impl WrappedSurface<'_> {
+            $(
+                #[doc = concat!("See [`Surface::", stringify!($name), "()`].")]
+                #[allow(clippy::too_many_arguments)]
+                pub fn $name(self: $receiver $(, $arg: $ty)*) $(-> $ret)? {
+                    self.surface.$name($($arg),*)
+                }
+            )*
+        }
+    };
+}
+
+// Without the methods for GPU surfaces, because a wrapped surface is always a raster surface.
+forward_to_surface! {
+    fn width(&Self) -> i32;
+    fn height(&Self) -> i32;
+    fn image_info(&Self) -> ImageInfo;
+    fn generation_id(&mut Self) -> u32;
+    fn canvas(&mut Self) -> &Canvas;
+    fn new_surface(&mut Self, image_info: &ImageInfo) -> Option<Surface>;
+    fn new_surface_with_dimensions(&mut Self, dim: impl Into<ISize>) -> Option<Surface>;
+    fn image_snapshot(&mut Self) -> Image;
+    fn make_temporary_image(&mut Self) -> Option<Image>;
+    fn image_snapshot_with_bounds(&mut Self, bounds: impl AsRef<IRect>) -> Option<Image>;
+    fn draw(
+        &mut Self,
+        canvas: &Canvas,
+        offset: impl Into<Point>,
+        sampling: impl Into<SamplingOptions>,
+        paint: Option<&Paint>
+    );
+    fn peek_pixels(&Self) -> Option<PixmapView<'_>>;
+    fn peek_pixels_mut(&mut Self) -> Result<Pixmap<'_>, SurfaceNotWritable>;
+    fn read_pixels_to_pixmap(&mut Self, dst: &mut Pixmap, src: impl Into<IPoint>) -> bool;
+    fn read_pixels(
+        &mut Self,
+        dst_info: &ImageInfo,
+        dst_pixels: &mut [u8],
+        dst_row_bytes: usize,
+        src: impl Into<IPoint>
+    ) -> bool;
+    fn read_pixels_to_bitmap(
+        &mut Self,
+        bitmap: &mut Bitmap,
+        src: impl Into<IPoint>
+    ) -> Result<(), ReadPixelsError>;
+    fn async_rescale_and_read_pixels(
+        &mut Self,
+        info: &ImageInfo,
+        src_rect: impl AsRef<IRect>,
+        rescale_gamma: RescaleGamma,
+        rescale_mode: RescaleMode,
+        callback: impl FnOnce(Option<AsyncReadResult>) + Send + 'static
+    );
+    fn write_pixels_from_pixmap(&mut Self, src: &Pixmap, dst: impl Into<IPoint>);
+    fn write_pixels_from_bitmap(&mut Self, bitmap: &Bitmap, dst: impl Into<IPoint>);
+    fn props(&Self) -> &SurfaceProps;
+}
+
+impl WrappedSurface<'_> {
+    /// See [`Surface::notify_content_will_change()`].
+    pub fn notify_content_will_change(&mut self, mode: ContentChangeMode) -> &mut Self {
+        self.surface.notify_content_will_change(mode);
+        self
+    }
+}
+
 pub use surfaces::BackendSurfaceAccess;
 
 #[cfg(test)]
@@ -920,14 +1185,34 @@ mod tests {
     }
 
     #[test]
+    fn a_wrapped_pixmap_draws_only_into_its_part_of_a_bitmap() {
+        use crate::{Bitmap, Color};
+
+        let mut bitmap = Bitmap::new();
+        bitmap.alloc_n32_pixels((4, 4), None);
+        bitmap.erase_color(Color::RED).unwrap();
+        {
+            let mut pixels = bitmap.peek_pixels_mut().unwrap();
+            let right = pixels
+                .extract_subset_mut(IRect::from_ltrb(2, 0, 4, 4))
+                .unwrap();
+            let mut surface = surfaces::wrap_pixmap(right, None).unwrap();
+            surface.canvas().clear(Color::GREEN);
+        }
+
+        assert_eq!(bitmap.get_color((1, 3)), Color::RED);
+        assert_eq!(bitmap.get_color((2, 3)), Color::GREEN);
+    }
+
+    #[test]
     fn async_rescale_and_read_pixels_hands_the_result_to_the_callback() {
         use crate::{AlphaType, Color, ColorType};
-        use std::{cell::RefCell, rc::Rc};
+        use std::sync::{Arc, Mutex};
 
         let mut surface = surfaces::raster_n32_premul((4, 4)).unwrap();
         surface.canvas().clear(Color::RED);
         let info = ImageInfo::new((2, 2), ColorType::RGBA8888, AlphaType::Premul, None);
-        let read = Rc::new(RefCell::new(None));
+        let read = Arc::new(Mutex::new(None));
 
         surface.async_rescale_and_read_pixels(
             &info,
@@ -937,7 +1222,7 @@ mod tests {
             {
                 let read = read.clone();
                 move |result| {
-                    *read.borrow_mut() = result.map(|result| {
+                    *read.lock().unwrap() = result.map(|result| {
                         let pixel = unsafe { *(result.data(0) as *const [u8; 4]) };
                         (result.count(), pixel)
                     })
@@ -945,16 +1230,16 @@ mod tests {
             },
         );
 
-        assert_eq!(*read.borrow(), Some((1, [255, 0, 0, 255])));
-        assert_eq!(Rc::strong_count(&read), 1);
+        assert_eq!(*read.lock().unwrap(), Some((1, [255, 0, 0, 255])));
+        assert_eq!(Arc::strong_count(&read), 1);
     }
 
     #[test]
     fn async_rescale_and_read_pixels_yuv420_fails_on_raster_surface() {
-        use std::{cell::RefCell, rc::Rc};
+        use std::sync::{Arc, Mutex};
 
         let mut surface = surfaces::raster_n32_premul((16, 16)).unwrap();
-        let results = Rc::new(RefCell::new(Vec::new()));
+        let results = Arc::new(Mutex::new(Vec::new()));
 
         surface.async_rescale_and_read_pixels_yuv420(
             YUVColorSpace::Rec709_Limited,
@@ -965,12 +1250,12 @@ mod tests {
             RescaleMode::RepeatedCubic,
             {
                 let results = results.clone();
-                move |result| results.borrow_mut().push(result.is_some())
+                move |result| results.lock().unwrap().push(result.is_some())
             },
         );
 
-        assert_eq!(*results.borrow(), [false]);
-        assert_eq!(Rc::strong_count(&results), 1);
+        assert_eq!(*results.lock().unwrap(), [false]);
+        assert_eq!(Arc::strong_count(&results), 1);
     }
 
     #[test]
@@ -993,5 +1278,57 @@ mod tests {
             surface.draw(canvas, (5.0, 5.0), SamplingOptions::default(), None);
             surface.draw(canvas, (10.0, 10.0), SamplingOptions::default(), None);
         }
+    }
+
+    #[test]
+    fn writing_to_the_pixels_does_not_change_a_snapshot() {
+        use crate::Color;
+
+        let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
+        surface.canvas().clear(Color::RED);
+        let snapshot = surface.image_snapshot();
+
+        let mut pixmap = surface.peek_pixels_mut().unwrap();
+        assert!(pixmap.erase(Color::BLUE, None));
+
+        let color_of = |pixmap: &crate::Pixmap| pixmap.get_color((0, 0));
+        assert_eq!(color_of(&snapshot.peek_pixels().unwrap()), Color::RED);
+        assert_eq!(color_of(&surface.peek_pixels().unwrap()), Color::BLUE);
+    }
+
+    #[test]
+    fn pixels_of_a_surface_with_a_clone_or_a_layer_are_not_writable() {
+        use crate::canvas::SaveLayerRec;
+        use crate::image_filters;
+
+        let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
+        assert!(surface.peek_pixels_mut().is_ok());
+
+        let clone = surface.clone();
+        assert_eq!(
+            surface.peek_pixels_mut().err(),
+            Some(SurfaceNotWritable::Cloned)
+        );
+        drop(clone);
+
+        surface.canvas().save_layer(&Default::default());
+        assert_eq!(
+            surface.peek_pixels_mut().err(),
+            Some(SurfaceNotWritable::LayerActive)
+        );
+        surface.canvas().restore();
+        assert!(surface.peek_pixels_mut().is_ok());
+
+        // Skia gives no access to the pixels of a layer that is rotated against the canvas.
+        let blur = image_filters::blur((1.0, 1.0), None, None, None).unwrap();
+        let paint = Paint::default().set_image_filter(blur).clone();
+        surface.canvas().rotate(30.0, None);
+        surface
+            .canvas()
+            .save_layer(&SaveLayerRec::default().paint(&paint));
+        assert_eq!(
+            surface.peek_pixels_mut().err(),
+            Some(SurfaceNotWritable::LayerActive)
+        );
     }
 }

@@ -18,6 +18,8 @@ impl NativeRefCountedBase for SkShader {
     type Base = SkRefCntBase;
 }
 
+unsafe impl NativeSendWhenUnique for SkShader {}
+
 impl NativeFlattenable for SkShader {
     fn native_flattenable(&self) -> &SkFlattenable {
         self.base()

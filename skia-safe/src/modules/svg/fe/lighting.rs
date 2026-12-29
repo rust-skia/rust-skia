@@ -1,5 +1,5 @@
 //! SVG lighting filter effects (`feDiffuseLighting` and `feSpecularLighting`).
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -27,9 +27,7 @@ native_transmutable!(sb::SkSVGFeLighting_KernelUnitLength, KernelUnitLength);
 
 pub type Lighting = RCHandle<sb::SkSVGFeLighting>;
 
-impl NodeSubtype for sb::SkSVGFeLighting {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeLighting => sb::SkSVGFe);
 
 impl DebugAttributes for Lighting {
     const NAME: &'static str = "FeLighting";
@@ -46,17 +44,15 @@ impl DebugAttributes for Lighting {
 impl Lighting {
     skia_svg_macros::attrs! {
         SkSVGFeLighting => {
-            *surface_scale: scalar [get(value) => value, set(value) => value],
-            *kernel_unit_length?: KernelUnitLength [get(value) => value.map(KernelUnitLength::from_native_c), set(value) => value.into_native()]
+            surface_scale: scalar [get(value) => value, set(value) => &value],
+            kernel_unit_length?: KernelUnitLength [get(value) => value.map(KernelUnitLength::from_native_ref), set(value) => value.native()]
         }
     }
 }
 
 pub type Specular = RCHandle<sb::SkSVGFeSpecularLighting>;
 
-impl NodeSubtype for sb::SkSVGFeSpecularLighting {
-    type Base = sb::SkSVGFeLighting;
-}
+node_subtype!(sb::SkSVGFeSpecularLighting => sb::SkSVGFeLighting);
 
 impl_default_make!(Specular, sb::C_SkSVGFeSpecularLighting_Make);
 
@@ -75,17 +71,15 @@ impl DebugAttributes for Specular {
 impl Specular {
     skia_svg_macros::attrs! {
         SkSVGFeSpecularLighting => {
-            *specular_constant: scalar [get(value) => value, set(value) => value],
-            *specular_exponent: scalar [get(value) => value, set(value) => value]
+            specular_constant: scalar [get(value) => value, set(value) => &value],
+            specular_exponent: scalar [get(value) => value, set(value) => &value]
         }
     }
 }
 
 pub type Diffuse = RCHandle<sb::SkSVGFeDiffuseLighting>;
 
-impl NodeSubtype for sb::SkSVGFeDiffuseLighting {
-    type Base = sb::SkSVGFeLighting;
-}
+node_subtype!(sb::SkSVGFeDiffuseLighting => sb::SkSVGFeLighting);
 
 impl_default_make!(Diffuse, sb::C_SkSVGFeDiffuseLighting_Make);
 
@@ -101,7 +95,7 @@ impl DebugAttributes for Diffuse {
 impl Diffuse {
     skia_svg_macros::attrs! {
         SkSVGFeDiffuseLighting => {
-            *diffuse_constant: scalar [get(value) => value, set(value) => value]
+            diffuse_constant: scalar [get(value) => value, set(value) => &value]
         }
     }
 }

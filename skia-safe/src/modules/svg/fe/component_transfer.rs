@@ -1,4 +1,4 @@
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -7,9 +7,7 @@ variant_name!(FuncKind::Identity);
 
 pub type Func = RCHandle<sb::SkSVGFeFunc>;
 
-impl NodeSubtype for sb::SkSVGFeFunc {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeFunc => sb::SkSVGContainer, _base._base);
 
 impl DebugAttributes for Func {
     const NAME: &'static str = "FeFunc";
@@ -23,7 +21,7 @@ impl DebugAttributes for Func {
                 .field("offset", &self.offset())
                 .field("slope", &self.slope())
                 .field("table_values", &self.table_values())
-                .field("kind", self.kind()),
+                .field("kind", &self.kind()),
         );
     }
 }
@@ -45,12 +43,14 @@ impl Func {
         Self::from_ptr(unsafe { sb::C_SkSVGFeFunc_MakeFuncB() }).unwrap()
     }
 
-    pub fn table_values(&self) -> &[scalar] {
+    /// Returns a copy of the `tableValues` attribute.
+    pub fn table_values(&self) -> Vec<scalar> {
         unsafe {
             safer::from_raw_parts(
                 sb::C_SkSVGFeFunc_getTableValues(self.native()),
                 sb::C_SkSVGFeFunc_getTableValuesCount(self.native()),
             )
+            .to_vec()
         }
     }
 
@@ -58,21 +58,19 @@ impl Func {
 
     skia_svg_macros::attrs! {
         SkSVGFeFunc => {
-            *amplitude: scalar [get(value) => value, set(value) => value],
-            *exponent: scalar [get(value) => value, set(value) => value],
-            *intercept: scalar [get(value) => value, set(value) => value],
-            *offset: scalar [get(value) => value, set(value) => value],
-            *slope: scalar [get(value) => value, set(value) => value],
-            "type" as kind: FuncKind [get(value) => value, set(value) => value]
+            amplitude: scalar [get(value) => value, set(value) => &value],
+            exponent: scalar [get(value) => value, set(value) => &value],
+            intercept: scalar [get(value) => value, set(value) => &value],
+            offset: scalar [get(value) => value, set(value) => &value],
+            slope: scalar [get(value) => value, set(value) => &value],
+            "type" as kind: FuncKind [get(value) => value, set(value) => &value]
         }
     }
 }
 
 pub type ComponentTransfer = RCHandle<sb::SkSVGFeComponentTransfer>;
 
-impl NodeSubtype for sb::SkSVGFeComponentTransfer {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeComponentTransfer => sb::SkSVGFe);
 
 impl_default_make!(ComponentTransfer, sb::C_SkSVGFeComponentTransfer_Make);
 

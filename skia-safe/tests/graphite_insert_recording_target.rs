@@ -3,6 +3,8 @@
 //!
 //! The test creates the target texture itself, because a deferred canvas needs the exact
 //! `TextureInfo` of its target, and skia-safe gets one only from a wrapped native texture.
+//!
+//! A recording and its target surface belong to one context, and the others reject them.
 
 #![cfg(all(target_os = "macos", feature = "metal", feature = "graphite"))]
 
@@ -68,9 +70,9 @@ fn a_deferred_recording_replays_into_the_target_surface_with_translation_and_cli
 
     // Moved to (8, 8), the red area covers (8, 8)..(24, 24). The clip is in the deferred canvas's
     // coordinates and moves with it, so it keeps the area's left half, (8, 8)..(16, 24).
+    let info = unsafe { InsertRecordingInfo::new(&mut recording).target_surface(&mut target) };
     let status = context.insert_recording(
-        &InsertRecordingInfo::new(&mut recording)
-            .target_surface(&mut target)
+        &info
             .target_translation((8, 8))
             .target_clip(IRect::from_xywh(0, 0, 8, 16)),
     );
@@ -109,6 +111,57 @@ fn a_deferred_recording_replays_into_the_target_surface_with_translation_and_cli
         "inside the translated area, outside the clip"
     );
     assert_eq!(pixel(4, 4), WHITE, "outside the translated area");
+}
+
+#[test]
+fn a_context_rejects_what_belongs_to_another_one() {
+    let Some(device) = MTLCreateSystemDefaultDevice() else {
+        eprintln!("skipped: no Metal device available");
+        return;
+    };
+    let queue = device.newCommandQueue().unwrap();
+    let backend = unsafe {
+        mtl::BackendContext::new(
+            Retained::as_ptr(&device) as mtl::Handle,
+            Retained::as_ptr(&queue) as mtl::Handle,
+        )
+    };
+    let mut context = mtl::context_factory::make_metal(&backend, None).unwrap();
+    let mut other = mtl::context_factory::make_metal(&backend, None).unwrap();
+    let info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
+
+    let mut recorder = context.make_recorder(None).unwrap();
+    let mut surface = graphite::surfaces::render_target(
+        &mut recorder,
+        &info,
+        skia_safe::gpu::Mipmapped::No,
+        None,
+        None,
+    )
+    .unwrap();
+    surface.canvas().clear(Color::RED);
+    let mut recording = recorder.snap().unwrap();
+    assert_eq!(
+        other.insert_recording(&InsertRecordingInfo::new(&mut recording)),
+        InsertStatus::InvalidRecording
+    );
+
+    let mut other_recording = other.make_recorder(None).unwrap().snap().unwrap();
+    assert_eq!(
+        other.insert_recording(&unsafe {
+            InsertRecordingInfo::new(&mut other_recording).target_surface(&mut surface)
+        }),
+        InsertStatus::InvalidRecording
+    );
+
+    let mut pixels = vec![0u8; info.compute_min_byte_size()];
+    assert!(!other.read_pixels(
+        &mut surface,
+        &info,
+        &mut pixels,
+        info.min_row_bytes(),
+        (0, 0)
+    ));
 }
 
 fn make_texture(

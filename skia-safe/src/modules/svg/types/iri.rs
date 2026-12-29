@@ -17,6 +17,14 @@ impl NativeDrop for sb::SkSVGIRI {
     }
 }
 
+impl NativeClone for sb::SkSVGIRI {
+    fn clone(&self) -> Self {
+        construct(|uninitialized| unsafe {
+            sb::C_SkSVGIRI_Construct1(uninitialized, self.fType, &self.fIRI)
+        })
+    }
+}
+
 impl Default for Iri {
     fn default() -> Self {
         Self::construct(|uninitialized| unsafe { sb::C_SkSVGIRI_Construct(uninitialized) })
@@ -50,6 +58,17 @@ pub type IriFunc = Handle<sb::SkSVGFuncIRI>;
 impl NativeDrop for sb::SkSVGFuncIRI {
     fn drop(&mut self) {
         unsafe { sb::C_SkSVGFuncIRI_destruct(self) }
+    }
+}
+
+impl NativeClone for sb::SkSVGFuncIRI {
+    fn clone(&self) -> Self {
+        let mut func = construct(|uninitialized| unsafe {
+            sb::C_SkSVGFuncIRI_Construct1(uninitialized, &self.fIRI)
+        });
+        // The constructor always sets the type `IRI`.
+        func.fType = self.fType;
+        func
     }
 }
 

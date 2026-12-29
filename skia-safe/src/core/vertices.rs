@@ -58,32 +58,36 @@ impl Vertices {
     /// - `texs` texture coordinates
     /// - `colors` vertex colors
     /// - `indices` optional vertex indices
+    ///
+    /// Returns `None` if there are no vertices or too many, too few for a triangle fan, if `texs` or
+    /// `colors` have another length than `positions`, or if an index does not refer to a vertex.
     pub fn new_copy(
         mode: VertexMode,
         positions: &[Point],
         texs: &[Point],
         colors: &[Color],
         indices: Option<&[u16]>,
-    ) -> Vertices {
+    ) -> Option<Vertices> {
         let vertex_count = positions.len();
-        assert_eq!(texs.len(), vertex_count);
-        assert_eq!(colors.len(), vertex_count);
-
-        let indices_ptr = indices.map(|i| i.as_ptr()).unwrap_or(ptr::null());
-        let indices_count = indices.map(|i| i.len()).unwrap_or(0);
+        let indices = indices.unwrap_or_default();
+        if texs.len() != vertex_count
+            || colors.len() != vertex_count
+            || !refer_to_vertices(indices, vertex_count)
+        {
+            return None;
+        }
 
         Vertices::from_ptr(unsafe {
             sb::C_SkVertices_MakeCopy(
                 mode,
-                vertex_count as _,
+                vertex_count.try_into().ok()?,
                 positions.native().as_ptr(),
                 texs.native().as_ptr(),
                 colors.native().as_ptr(),
-                indices_count.try_into().unwrap(),
-                indices_ptr,
+                indices.len().try_into().ok()?,
+                indices.as_ptr(),
             )
         })
-        .unwrap()
     }
 
     pub const MAX_CUSTOM_ATTRIBUTES: usize = 8;
@@ -227,6 +231,14 @@ impl fmt::Debug for Builder {
     }
 }
 
+/// Returns `true` if all indices refer to one of `vertex_count` vertices. Skia looks the vertices up
+/// without a check.
+fn refer_to_vertices(indices: &[u16], vertex_count: usize) -> bool {
+    indices
+        .iter()
+        .all(|index| usize::from(*index) < vertex_count)
+}
+
 impl Builder {
     pub fn new(
         mode: VertexMode,
@@ -234,7 +246,7 @@ impl Builder {
         index_count: usize,
         flags: BuilderFlags,
     ) -> Builder {
-        let r = Self::from_native_c(unsafe {
+        let mut r = Self::from_native_c(unsafe {
             SkVertices_Builder::new(
                 mode,
                 vertex_count.try_into().unwrap(),
@@ -244,6 +256,15 @@ impl Builder {
         });
 
         assert!(!r.native().fVertices.fPtr.is_null());
+
+        // Skia leaves the arrays uninitialized, but callers can read them before they fill them.
+        unsafe {
+            let builder = r.native_mut();
+            zero_array(builder.positions(), vertex_count);
+            zero_array(builder.indices(), index_count);
+            zero_array(builder.texCoords(), vertex_count);
+            zero_array(builder.colors(), vertex_count);
+        }
         r
     }
 
@@ -259,9 +280,10 @@ impl Builder {
 
     pub fn indices(&mut self) -> Option<&mut [u16]> {
         unsafe {
+            // For triangle fans, `detach()` computes the indices of the vertices object from these.
+            let indices = self.native_mut().indices().into_non_null()?;
             let vertices = &*self.native().fVertices.fPtr;
-            let indices = vertices.fIndices.into_non_null()?;
-            Some(slice::from_raw_parts_mut(
+            Some(safer::from_raw_parts_mut(
                 indices.as_ptr(),
                 vertices.fIndexCount.try_into().unwrap(),
             ))
@@ -309,7 +331,25 @@ impl Builder {
 
     /// Detaches the built vertices object. This consumes the builder, so it can only be called
     /// once.
-    pub fn detach(mut self) -> Vertices {
-        Vertices::from_ptr(unsafe { sb::C_SkVertices_Builder_detach(self.native_mut()) }).unwrap()
+    ///
+    /// Returns `None` if an index does not refer to a vertex.
+    pub fn detach(mut self) -> Option<Vertices> {
+        let vertex_count = self.positions().len();
+        if !refer_to_vertices(self.indices().unwrap_or_default(), vertex_count) {
+            return None;
+        }
+        Vertices::from_ptr(unsafe { sb::C_SkVertices_Builder_detach(self.native_mut()) })
+    }
+}
+
+/// Sets all `count` elements of `array` to zero, or does nothing if the builder has no such array.
+///
+/// # Safety
+///
+/// If `array` is not null, it must be valid for writing `count` elements, and `T` must allow all
+/// bytes to be zero.
+unsafe fn zero_array<T>(array: *mut T, count: usize) {
+    if !array.is_null() {
+        unsafe { ptr::write_bytes(array, 0, count) };
     }
 }

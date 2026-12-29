@@ -11,6 +11,7 @@ mod mask;
 mod node;
 mod node_hierarchy;
 mod pattern;
+mod rendering;
 mod shape;
 mod stop;
 mod svg_;
@@ -21,7 +22,7 @@ mod r#use;
 
 pub use self::{
     clip_path::ClipPath,
-    container::Container,
+    container::{ChildRef, Container},
     defs::Defs,
     dom::*,
     filter::Filter,
@@ -244,7 +245,7 @@ mod tests {
             </svg>"#;
 
         let dom = Dom::from_bytes(data.as_bytes(), FontMgr::default()).unwrap();
-        let mut root = dom.root();
+        let root = dom.root();
 
         println!("{:#?}", root.transform());
         println!("{:#?}", root.intrinsic_size());

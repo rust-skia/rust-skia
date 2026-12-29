@@ -25,11 +25,11 @@ pub fn draw_text(
     paint: &Paint,
     align: Align,
 ) {
-    let (ptr, size, encoding) = text.as_raw();
+    let (ptr, size, encoding) = text.encoded().as_raw();
     let p = p.into();
     unsafe {
         SkTextUtils::Draw(
-            canvas.native_ptr(),
+            canvas.lock().ptr(),
             ptr,
             size,
             encoding.into_native(),
@@ -68,7 +68,7 @@ impl Canvas {
 }
 
 pub fn get_path(text: impl EncodedText, p: impl Into<Point>, font: &Font) -> Path {
-    let (ptr, size, encoding) = text.as_raw();
+    let (ptr, size, encoding) = text.encoded().as_raw();
     let p = p.into();
     let mut path = Path::default();
     unsafe {

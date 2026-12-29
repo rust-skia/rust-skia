@@ -1,15 +1,13 @@
 use crate::{
     Point,
     prelude::*,
-    svg::{DebugAttributes, NodeSubtype},
+    svg::{DebugAttributes, node_subtype},
 };
 use skia_bindings as sb;
 
 pub type Poly = RCHandle<sb::SkSVGPoly>;
 
-impl NodeSubtype for sb::SkSVGPoly {
-    type Base = sb::SkSVGShape;
-}
+node_subtype!(sb::SkSVGPoly => sb::SkSVGShape);
 
 impl DebugAttributes for Poly {
     const NAME: &'static str = "Poly";
@@ -28,12 +26,14 @@ impl Poly {
         Self::from_ptr(unsafe { sb::C_SkSVGPoly_MakePolyline() }).unwrap()
     }
 
-    pub fn points(&self) -> &[Point] {
+    /// Returns a copy of the vertices.
+    pub fn points(&self) -> Vec<Point> {
         unsafe {
             safer::from_raw_parts(
                 Point::from_native_ptr(sb::C_SkSVGPoly_getPoints(self.native())),
                 sb::C_SkSVGPoly_getPointsCount(self.native()),
             )
+            .to_vec()
         }
     }
 }

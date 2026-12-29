@@ -2,15 +2,13 @@ use crate::{
     impl_default_make,
     prelude::*,
     scalar,
-    svg::{DebugAttributes, NodeSubtype},
+    svg::{DebugAttributes, node_subtype},
 };
 use skia_bindings as sb;
 
 pub type DistantLight = RCHandle<sb::SkSVGFeDistantLight>;
 
-impl NodeSubtype for sb::SkSVGFeDistantLight {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGFeDistantLight => sb::SkSVGContainer, _base._base._base);
 
 impl_default_make!(DistantLight, sb::C_SkSVGFeDistantLight_Make);
 
@@ -29,17 +27,15 @@ impl DebugAttributes for DistantLight {
 impl DistantLight {
     skia_svg_macros::attrs! {
         SkSVGFeDistantLight => {
-            *azimuth: scalar [get(value) => value, set(value) => value],
-            *elevation: scalar [get(value) => value, set(value) => value]
+            azimuth: scalar [get(value) => value, set(value) => &value],
+            elevation: scalar [get(value) => value, set(value) => &value]
         }
     }
 }
 
 pub type PointLight = RCHandle<sb::SkSVGFePointLight>;
 
-impl NodeSubtype for sb::SkSVGFePointLight {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGFePointLight => sb::SkSVGContainer, _base._base._base);
 
 impl_default_make!(PointLight, sb::C_SkSVGFePointLight_Make);
 
@@ -59,18 +55,16 @@ impl DebugAttributes for PointLight {
 impl PointLight {
     skia_svg_macros::attrs! {
         SkSVGFePointLight => {
-            *x: scalar [get(value) => value, set(value) => value],
-            *y: scalar [get(value) => value, set(value) => value],
-            *z: scalar [get(value) => value, set(value) => value]
+            x: scalar [get(value) => value, set(value) => &value],
+            y: scalar [get(value) => value, set(value) => &value],
+            z: scalar [get(value) => value, set(value) => &value]
         }
     }
 }
 
 pub type SpotLight = RCHandle<sb::SkSVGFeSpotLight>;
 
-impl NodeSubtype for sb::SkSVGFeSpotLight {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGFeSpotLight => sb::SkSVGContainer, _base._base._base);
 
 impl_default_make!(SpotLight, sb::C_SkSVGFeSpotLight_Make);
 
@@ -95,14 +89,14 @@ impl DebugAttributes for SpotLight {
 impl SpotLight {
     skia_svg_macros::attrs! {
         SkSVGFeSpotLight => {
-            *x: scalar [get(value) => value, set(value) => value],
-            *y: scalar [get(value) => value, set(value) => value],
-            *z: scalar [get(value) => value, set(value) => value],
-            *points_at_x: scalar [get(value) => value, set(value) => value],
-            *points_at_y: scalar [get(value) => value, set(value) => value],
-            *points_at_z: scalar [get(value) => value, set(value) => value],
-            *specular_exponent: scalar [get(value) => value, set(value) => value],
-            *limiting_cone_angle?: scalar [get(value) => value, set(value) => value]
+            x: scalar [get(value) => value, set(value) => &value],
+            y: scalar [get(value) => value, set(value) => &value],
+            z: scalar [get(value) => value, set(value) => &value],
+            points_at_x: scalar [get(value) => value, set(value) => &value],
+            points_at_y: scalar [get(value) => value, set(value) => &value],
+            points_at_z: scalar [get(value) => value, set(value) => &value],
+            specular_exponent: scalar [get(value) => value, set(value) => &value],
+            limiting_cone_angle?: scalar [get(value) => value, set(value) => &value]
         }
     }
 }

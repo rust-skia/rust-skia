@@ -227,9 +227,18 @@ impl NativeDrop for SkYUVAPixmaps {
     }
 }
 
-impl NativeClone for SkYUVAPixmaps {
+impl Clone for YUVAPixmaps {
     fn clone(&self) -> Self {
-        construct(|pixmaps| unsafe { sb::C_SkYUVAPixmaps_MakeCopy(self, pixmaps) })
+        // `SkYUVAPixmaps::MakeCopy()` would leave the bytes between the rows uninitialized.
+        let copy = Self::allocate(&self.pixmaps_info()).unwrap();
+        for (src, dst) in self.planes().iter().zip(copy.planes()) {
+            let bytes = src.bytes().unwrap();
+            // Nothing else refers to the pixels of the copy yet.
+            unsafe {
+                ptr::copy_nonoverlapping(bytes.as_ptr(), dst.writable_addr().cast(), bytes.len())
+            };
+        }
+        copy
     }
 }
 
@@ -252,10 +261,11 @@ impl YUVAPixmaps {
 
     /// Allocate space for pixmaps' pixels in the [`YUVAPixmaps`].
     pub fn allocate(info: &YUVAPixmapInfo) -> Option<Self> {
-        Self::try_construct(|pixmaps| unsafe {
-            sb::C_SkYUVAPixmaps_Allocate(pixmaps, info.native());
-            Self::native_is_valid(pixmaps)
-        })
+        // Skia leaves the pixels uninitialized, but callers can read them before they fill them.
+        Self::from_data(
+            info,
+            Data::new_zero_initialized(info.compute_total_bytes(None)),
+        )
     }
 
     /// Use storage in [`Data`] as backing store for pixmaps' pixels. [`Data`] is retained by the
@@ -289,12 +299,40 @@ impl YUVAPixmaps {
         info: &YUVAInfo,
         pixmaps: &[Pixmap; Self::MAX_PLANES],
     ) -> Option<Self> {
+        // Skia doesn't compare the dimensions, and a clone of larger planes would write past its end.
+        let plane_dimensions = info.plane_dimensions();
+        if !pixmaps
+            .iter()
+            .zip(plane_dimensions)
+            .all(|(pixmap, dimensions)| pixmap.dimensions() == dimensions)
+        {
+            return None;
+        }
         unsafe {
             Self::try_construct(|pms| {
                 sb::C_SkYUVAPixmaps_FromExternalPixmaps(pms, info.native(), pixmaps[0].native());
                 Self::native_is_valid(pms)
             })
         }
+    }
+
+    /// Returns `true` if pixels that `info` describes fit into the planes.
+    pub(crate) fn can_hold(&self, info: &YUVAPixmapInfo) -> bool {
+        NativePartialEq::eq(self.yuva_info(), info.yuva_info())
+            && self.planes().iter().enumerate().all(|(i, plane)| {
+                info.plane_info(i) == Some(plane.info())
+                    && info
+                        .row_bytes(i)
+                        .is_some_and(|min| plane.row_bytes() >= min)
+            })
+    }
+
+    /// Returns `true` if nothing else can read the pixels, so that they may be written.
+    pub(crate) fn owns_pixels(&self) -> bool {
+        let data = self.native().fData.fPtr;
+        // Memory that someone else releases can also be used by them, or be read-only.
+        !data.is_null()
+            && unsafe { NativeRefCounted::unique(&*data) && (*data).fReleaseProc.is_none() }
     }
 
     pub fn yuva_info(&self) -> &YUVAInfo {

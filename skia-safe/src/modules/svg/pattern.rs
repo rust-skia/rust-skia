@@ -1,12 +1,10 @@
-use super::{DebugAttributes, Iri, Length, NodeSubtype};
+use super::{DebugAttributes, Iri, Length, node_subtype};
 use crate::{Matrix, impl_default_make, prelude::*};
 use skia_bindings as sb;
 
 pub type Pattern = RCHandle<sb::SkSVGPattern>;
 
-impl NodeSubtype for sb::SkSVGPattern {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGPattern => sb::SkSVGContainer, _base._base);
 
 impl_default_make!(Pattern, sb::C_SkSVGPattern_Make);
 
@@ -29,12 +27,12 @@ impl DebugAttributes for Pattern {
 impl Pattern {
     skia_svg_macros::attrs! {
         SkSVGPattern => {
-            href: Iri [get(value) => Iri::from_native_ref(value), set(value) => value.into_native()],
-            x?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()],
-            y?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()],
-            width?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()],
-            height?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()],
-            pattern_transform?: Matrix [get(value) => value.map(Matrix::from_native_ref), set(value) => value.into_native()]
+            href: Iri [get(value) => Iri::from_native_ref(value), set(value) => value.native()],
+            x?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()],
+            y?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()],
+            width?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()],
+            height?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()],
+            pattern_transform?: Matrix [get(value) => value.map(Matrix::from_native_ref), set(value) => value.native()]
         }
     }
 }

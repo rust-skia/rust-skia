@@ -1,4 +1,6 @@
-use skia_safe::{BlendMode, Color, ColorFilter, ConditionallySend, Sendable, color_filters};
+use skia_safe::{
+    BlendMode, Color, ColorFilter, ConditionallySend, Sendable, color_filters, surfaces,
+};
 
 /// Test if RCHandle<> types can be wrapped into a Sendable and unwrapped.
 #[test]
@@ -14,6 +16,53 @@ fn sendable() {
 #[test]
 fn sendable_implements_send() {
     assert::send::<Sendable<ColorFilter>>();
+}
+
+#[test]
+fn only_a_unique_raster_surface_can_be_sent() {
+    let surface = surfaces::raster_n32_premul((16, 16)).unwrap();
+    let clone = surface.clone();
+    let surface = surface.wrap_send().unwrap_err();
+    drop(clone);
+    assert!(surface.wrap_send().is_ok());
+}
+
+/// Which reference counted types can be sent while they hold the only reference.
+mod conditionally_send {
+    use skia_safe::*;
+    use static_assertions::*;
+
+    assert_impl_all!(Surface: ConditionallySend);
+
+    // These can share mutable objects with the sending thread while their own reference count is 1.
+    assert_not_impl_any!(Drawable: ConditionallySend);
+    assert_not_impl_any!(FontMgr: ConditionallySend);
+    assert_not_impl_any!(mesh::IndexBuffer: ConditionallySend);
+    assert_not_impl_any!(mesh::VertexBuffer: ConditionallySend);
+    assert_not_impl_any!(utils::OrderedFontMgr: ConditionallySend);
+
+    #[cfg(feature = "ganesh")]
+    assert_not_impl_any!(gpu::DirectContext: ConditionallySend);
+    #[cfg(feature = "ganesh")]
+    assert_not_impl_any!(gpu::RecordingContext: ConditionallySend);
+
+    #[cfg(any(feature = "svg", feature = "skottie"))]
+    assert_not_impl_any!(resources::NativeResourceProvider: ConditionallySend);
+
+    #[cfg(feature = "skottie")]
+    assert_not_impl_any!(skottie::Animation: ConditionallySend);
+
+    #[cfg(feature = "textlayout")]
+    assert_not_impl_any!(textlayout::FontCollection: ConditionallySend);
+    #[cfg(feature = "textlayout")]
+    assert_not_impl_any!(textlayout::TypefaceFontProvider: ConditionallySend);
+
+    #[cfg(feature = "svg")]
+    assert_not_impl_any!(svg::Dom: ConditionallySend);
+    #[cfg(feature = "svg")]
+    assert_not_impl_any!(svg::Node: ConditionallySend);
+    #[cfg(feature = "svg")]
+    assert_not_impl_any!(svg::G: ConditionallySend);
 }
 
 mod codec {
@@ -43,7 +92,9 @@ mod core {
     assert_not_impl_any!(Bitmap: Send, Sync);
     assert_impl_all!(Blender: Send, Sync);
     assert_not_impl_any!(Canvas: Send, Sync);
-    assert_impl_all!(canvas::TopLayerPixels: Send, Sync);
+    // Both unlock their canvas when they are dropped, which would be a data race on another thread.
+    assert_not_impl_any!(canvas::TopLayerPixels: Send, Sync);
+    assert_not_impl_any!(PixmapView: Send, Sync);
     assert_impl_all!(canvas::GlyphPositions: Send, Sync);
     assert_not_impl_any!(OwnedCanvas: Send, Sync);
     assert_impl_all!(Color: Send, Sync);
@@ -132,11 +183,14 @@ mod core {
 
     assert_impl_all!(Picture: Send, Sync);
     assert_not_impl_any!(PictureRecorder: Send, Sync);
-    assert_impl_all!(PixelRef: Send, Sync);
+    assert_not_impl_any!(PixelRef: Send, Sync);
     assert_not_impl_any!(Pixmap: Send, Sync);
+    assert_not_impl_any!(PixmapRef: Send, Sync);
+    // Only shared access to the pixels is allowed.
+    assert_not_impl_any!(PixmapRef: std::ops::DerefMut);
+    assert_not_impl_any!(PixmapView: std::ops::DerefMut);
 
-    assert_not_impl_any!(dyn Recorder: Send, Sync);
-    assert_not_impl_any!(RecorderRef: Send, Sync);
+    assert_not_impl_any!(RecorderRef: Send, Sync, Sized);
     assert_not_impl_any!(OwnedRecorder<'static>: Send, Sync);
 
     assert_impl_all!(Region: Send, Sync);
@@ -148,6 +202,7 @@ mod core {
     assert_impl_all!(Shader: Send, Sync);
     assert_impl_all!(StrikeRef: Send, Sync);
     assert_not_impl_any!(Surface: Send, Sync);
+    assert_not_impl_any!(WrappedSurface: Send, Sync);
     assert_impl_all!(SurfaceProps: Send, Sync);
     assert_impl_all!(TextBlob: Send, Sync);
     assert_impl_all!(TextBlobBuilder: Send, Sync);
@@ -240,8 +295,7 @@ mod gpu {
         assert_impl_all!(gpu::ContextOptions: Send, Sync);
         assert_impl_all!(gpu::DriverBugWorkarounds: Send, Sync);
         // The Context* implementations check for single ownership before mutation, so no Send and
-        // Sync can be supported. If RC is 1, it can be sent to other threads with `Sendable` /
-        // `ConditionallySend`.
+        // Sync can be supported.
         assert_not_impl_any!(gpu::DirectContext: Send, Sync);
         assert_impl_all!(gpu::DirectContextId: Send, Sync);
         assert_not_impl_any!(gpu::RecordingContext: Send, Sync);
@@ -360,8 +414,8 @@ mod textlayout {
 
     // RC _and_ mutable, forbid shared mutability.
     assert_not_impl_any!(FontCollection: Send, Sync);
-    // ParagraphCache seems to be fully thread safe, but I don't think it is itself meant to be shared between threads.
-    assert_not_impl_any!(ParagraphCache: Send, Sync);
+    // It borrows from a FontCollection, and its functions `turn_on` and `count` don't lock the cache.
+    assert_not_impl_any!(ParagraphCache<'static>: Send, Sync);
     assert_not_impl_any!(Paragraph: Send, Sync);
     assert_impl_all!(paragraph::GlyphInfo: Send, Sync);
     assert_impl_all!(paragraph::FontInfo: Send, Sync);
@@ -370,7 +424,8 @@ mod textlayout {
     assert_impl_all!(paragraph::VisitorFlags: Send, Sync);
     assert_impl_all!(paragraph::GlyphClusterInfo: Send, Sync);
 
-    assert_impl_all!(ParagraphBuilder: Send, Sync);
+    // It shares its font collection, and through it the font managers and caches.
+    assert_not_impl_any!(ParagraphBuilder: Send, Sync);
     assert_impl_all!(StrutStyle: Send, Sync);
     assert_impl_all!(TextShadow: Send, Sync);
     assert_impl_all!(Decoration: Send, Sync);
@@ -382,6 +437,9 @@ mod textlayout {
     assert_impl_all!(FontArguments: Send, Sync);
     assert_not_impl_any!(TypefaceFontStyleSet: Send, Sync);
     assert_not_impl_any!(TypefaceFontProvider: Send, Sync);
+    // Mutable access to the base handle would allow to swap in an object of another class.
+    assert_not_impl_any!(TypefaceFontStyleSet: std::ops::DerefMut);
+    assert_not_impl_any!(TypefaceFontProvider: std::ops::DerefMut);
     assert_not_impl_any!(FontFamilies: Send, Sync);
 }
 
@@ -393,12 +451,22 @@ mod shaper {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     assert_impl_all!(skia_safe::shapers::ct::LineBreakMode: Send, Sync);
 
-    assert_impl_all!(Shaper: Send, Sync);
+    // It shares its font manager.
+    assert_not_impl_any!(Shaper: Send, Sync);
     assert_not_impl_any!(FontRunIterator: Send, Sync);
     assert_not_impl_any!(BiDiRunIterator: Send, Sync);
     assert_not_impl_any!(ScriptRunIterator: Send, Sync);
     assert_not_impl_any!(LanguageRunIterator: Send, Sync);
     assert_not_impl_any!(TextBlobBuilderRunHandler: Send, Sync);
+}
+
+#[cfg(feature = "skottie")]
+mod skottie {
+    use skia_safe::skottie::*;
+    use static_assertions::*;
+
+    // RC, and seeking changes the animation through a shared reference.
+    assert_not_impl_any!(Animation: Send, Sync);
 }
 
 mod pathops {

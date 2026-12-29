@@ -66,7 +66,17 @@ pub mod backend_textures {
         prelude::*,
     };
 
-    #[allow(clippy::missing_safety_doc)]
+    /// Creates a [`BackendTexture`] for the Vulkan image that `vk_info` describes.
+    ///
+    /// # Safety
+    ///
+    /// The Vulkan image and its memory must stay alive until the returned handle, its clones, and the
+    /// surfaces and images that wrap them are dropped, and until the GPU finished the work that uses
+    /// them. The handle does not keep the image alive.
+    ///
+    /// `vk_info` must describe the image as it was created, except for its current layout. If
+    /// `image_usage_flags` is 0, the image must allow sampling, transfers from and to it, and the use
+    /// as a color attachment.
     pub unsafe fn make_vk(
         (width, height): (i32, i32),
         vk_info: &ImageInfo,
@@ -116,7 +126,18 @@ pub mod backend_render_targets {
         prelude::*,
     };
 
-    pub fn make_vk((width, height): (i32, i32), info: &ImageInfo) -> BackendRenderTarget {
+    /// Creates a [`BackendRenderTarget`] for the Vulkan image that `info` describes.
+    ///
+    /// # Safety
+    ///
+    /// The Vulkan image and its memory must stay alive until the returned handle, its clones, and the
+    /// surfaces that wrap them are dropped, and until the GPU finished the work that uses them. The
+    /// handle does not keep the image alive.
+    ///
+    /// `info` must describe the image as it was created, except for its current layout. If
+    /// `image_usage_flags` is 0, the image must allow transfers from and to it and the use as a color
+    /// attachment.
+    pub unsafe fn make_vk((width, height): (i32, i32), info: &ImageInfo) -> BackendRenderTarget {
         BackendRenderTarget::construct(|target| unsafe {
             sb::C_GrBackendRenderTargets_ConstructVk(target, width, height, info.native())
         })

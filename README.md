@@ -4,8 +4,8 @@
 
 Skia Submodule Status: chrome/m159 ([upstream changes][skia-upstream], [our changes][skia-ours]).
 
-[skia-upstream]: https://github.com/rust-skia/skia/compare/m159.1...google:chrome/m159
-[skia-ours]: https://github.com/google/skia/compare/chrome/m159...rust-skia:m159.1
+[skia-upstream]: https://github.com/rust-skia/skia/compare/m159.6...google:chrome/m159
+[skia-ours]: https://github.com/google/skia/compare/chrome/m159...rust-skia:m159.6
 
 ## About
 
@@ -48,6 +48,8 @@ This project provides _up to date_ safe bindings that bridge idiomatic Rust with
 ### Documentation
 
 The skia-safe API documentation is available on [docs.rs](https://docs.rs/skia-safe).
+
+[SOUNDNESS.md](SOUNDNESS.md) lists the known ways to cause undefined behavior from safe code, and explains why some functions are harder to use than their C++ counterparts.
 
 ### Crate
 

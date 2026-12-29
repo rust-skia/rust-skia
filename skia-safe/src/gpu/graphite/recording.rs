@@ -4,7 +4,7 @@ use skia_bindings as sb;
 
 use crate::prelude::*;
 
-pub type Recording = RefHandle<sb::skgpu_graphite_Recording>;
+pub type Recording = RefHandle<sb::RustRecording>;
 
 // `Send` but deliberately NOT `Sync`: a `Recording` is produced on one thread
 // (via `Recorder::snap`) and may be moved to and inserted on another thread (via
@@ -14,9 +14,9 @@ pub type Recording = RefHandle<sb::skgpu_graphite_Recording>;
 // this mirrors `Context`/`Recorder`, which are also `!Sync`.
 unsafe impl Send for Recording {}
 
-impl NativeDelete for sb::skgpu_graphite_Recording {
+impl NativeDelete for sb::RustRecording {
     unsafe fn delete(ptr: *mut Self) {
-        unsafe { sb::C_Recording_delete(ptr) }
+        unsafe { sb::C_RustRecording_delete(ptr) }
     }
 }
 

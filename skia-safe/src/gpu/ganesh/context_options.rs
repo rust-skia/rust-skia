@@ -86,6 +86,9 @@ pub struct ContextOptions {
     pub buffer_map_threshold: raw::c_int,
 
     /// Maximum number of GPU programs or pipelines to keep active in the runtime cache.
+    ///
+    /// Values below 1 count as 1, because Skia needs the program it is drawing with to stay in the
+    /// cache.
     pub runtime_program_cache_size: raw::c_int,
 
     /// Specifies the number of samples Ganesh should use when performing internal draws with MSAA

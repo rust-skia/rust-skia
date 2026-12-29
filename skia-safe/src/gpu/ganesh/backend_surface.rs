@@ -131,6 +131,12 @@ impl BackendFormat {
 // GrBackendTexture contains a string `fLabel`, and with SSO on some platforms, it can't be moved.
 // See <https://github.com/rust-skia/rust-skia/issues/750>.
 /// Describes a texture on a specific GPU backend. Its contents may be initialized or not.
+///
+/// The texture must be alive whenever the handle or a clone of it is used, because functions that
+/// use a handle are safe and don't check it. The unsafe functions that create a handle, or that free
+/// its texture, say what the caller must guarantee for that.
+///
+/// On Vulkan the handle is a plain `VkImage` that does not keep the image alive.
 pub type BackendTexture = RefHandle<GrBackendTexture>;
 unsafe_send_sync!(BackendTexture);
 
@@ -300,6 +306,9 @@ impl BackendTexture {
 }
 
 /// Describes a render target on a specific GPU backend.
+///
+/// The render target must be alive whenever the handle or a clone of it is used, like the texture
+/// of a [`BackendTexture`].
 pub type BackendRenderTarget = Handle<GrBackendRenderTarget>;
 unsafe_send_sync!(BackendRenderTarget);
 

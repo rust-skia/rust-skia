@@ -1,12 +1,10 @@
-use super::{DebugAttributes, Input, NodeSubtype};
+use super::{DebugAttributes, Input, node_subtype};
 use crate::{impl_default_make, prelude::*};
 use skia_bindings as sb;
 
 pub type MergeNode = RCHandle<sb::SkSVGFeMergeNode>;
 
-impl NodeSubtype for sb::SkSVGFeMergeNode {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGFeMergeNode => sb::SkSVGContainer, _base._base);
 
 impl_default_make!(MergeNode, sb::C_SkSVGFeMergeNode_Make);
 
@@ -14,23 +12,21 @@ impl DebugAttributes for MergeNode {
     const NAME: &'static str = "FeMergeNode";
 
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
-        self.as_base()._dbg(builder.field("input", self.input()));
+        self.as_base()._dbg(builder.field("input", &self.input()));
     }
 }
 
 impl MergeNode {
     skia_svg_macros::attrs! {
         SkSVGFeMergeNode => {
-            "in" as input: Input [get(value) => Input::from_native_ref(value), set(value) => value.into_native()]
+            "in" as input: Input [get(value) => Input::from_native_ref(value), set(value) => value.native()]
         }
     }
 }
 
 pub type Merge = RCHandle<sb::SkSVGFeMerge>;
 
-impl NodeSubtype for sb::SkSVGFeMerge {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeMerge => sb::SkSVGFe);
 
 impl_default_make!(Merge, sb::C_SkSVGFeMerge_Make);
 

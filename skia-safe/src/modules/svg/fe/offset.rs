@@ -1,12 +1,10 @@
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
 pub type Offset = RCHandle<sb::SkSVGFeOffset>;
 
-impl NodeSubtype for sb::SkSVGFeOffset {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeOffset => sb::SkSVGFe);
 
 impl_default_make!(Offset, sb::C_SkSVGFeOffset_Make);
 
@@ -22,8 +20,8 @@ impl DebugAttributes for Offset {
 impl Offset {
     skia_svg_macros::attrs! {
         SkSVGFeOffset => {
-            *dx: scalar [get(value) => value, set(value) => value],
-            *dy: scalar [get(value) => value, set(value) => value]
+            dx: scalar [get(value) => value, set(value) => &value],
+            dy: scalar [get(value) => value, set(value) => &value]
         }
     }
 }

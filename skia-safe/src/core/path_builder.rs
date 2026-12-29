@@ -743,9 +743,11 @@ impl PathBuilder {
     /// This start point also acts as the implied beginning of the subsequent,
     /// contour, if it does not have an explicit `move_to()`. e.g.
     ///
-    ///     path.add_rect(...)
-    ///     // if we don't say move_to() here, we will use the rect's start point
-    ///     path.line_to(...)
+    /// ```text
+    /// path.add_rect(...)
+    /// // if we don't say move_to() here, we will use the rect's start point
+    /// path.line_to(...)
+    /// ```
     ///
     /// - `rect` [`Rect`] to add as a closed contour
     /// - `dir` [`PathDirection`] to orient the new contour

@@ -152,14 +152,17 @@ fn main() {
             .display()
             .get_proc_address(CString::new(s).unwrap().as_c_str())
     });
-    let interface = skia_safe::gpu::gl::Interface::new_load_with(|name| {
-        if name == "eglGetCurrentDisplay" {
-            return std::ptr::null();
-        }
-        gl_config
-            .display()
-            .get_proc_address(CString::new(name).unwrap().as_c_str())
-    })
+    // Skia calls these addresses unchecked, so they must come from the current OpenGL context.
+    let interface = unsafe {
+        skia_safe::gpu::gl::Interface::new_load_with(|name| {
+            if name == "eglGetCurrentDisplay" {
+                return std::ptr::null();
+            }
+            gl_config
+                .display()
+                .get_proc_address(CString::new(name).unwrap().as_c_str())
+        })
+    }
     .expect("Could not create interface");
 
     let mut gr_context = skia_safe::gpu::direct_contexts::make_gl(interface, None)

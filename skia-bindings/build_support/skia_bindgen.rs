@@ -119,10 +119,15 @@ pub fn generate_bindings(
         .constified_enum(".*Bits")
         .constified_enum("SkCanvas_SaveLayerFlagsSet")
         .constified_enum("GrVkAlloc_Flag")
+        .constified_enum("SkPngEncoder::FilterFlag")
         .constified_enum("GrGLBackendState")
         // not used:
         .blocklist_type("SkPathRef_Editor")
         .blocklist_function("SkPathRef_Editor_Editor")
+        .blocklist_function("SkTextBlob_RunRecord_.*")
+        .blocklist_type("SkTextBlob_RunRecord_Flags.*")
+        .blocklist_type("SkSafeMath")
+        .blocklist_function("SkSafeMath_.*")
         // private types that pull in inline functions that cannot be linked:
         // https://github.com/rust-skia/rust-skia/issues/318
         .raw_line("pub enum GrContext_Base {}")
@@ -390,6 +395,7 @@ const OPAQUE_TYPES: &[&str] = &[
     "SkDeque",
     "SkDeque_Iter",
     "GrGLInterface_Functions",
+    "SkTextBlob_RunRecord",
     // SkShaper (m77) Trivial*Iterator classes create two vtable pointers.
     "SkShaper_TrivialBiDiRunIterator",
     "SkShaper_TrivialFontRunIterator",

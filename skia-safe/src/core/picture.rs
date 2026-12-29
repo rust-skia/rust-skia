@@ -9,6 +9,8 @@ impl NativeRefCountedBase for SkPicture {
     type Base = SkRefCntBase;
 }
 
+unsafe impl NativeSendWhenUnique for SkPicture {}
+
 impl fmt::Debug for Picture {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Picture")
@@ -47,7 +49,7 @@ impl Picture {
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Picture_playback>
     pub fn playback(&self, canvas: &Canvas) {
-        unsafe { sb::C_SkPicture_playback(self.native(), canvas.native_ptr()) }
+        unsafe { sb::C_SkPicture_playback(self.native(), canvas.lock().ptr()) }
     }
 
     /// Returns cull [`Rect`] for this picture, passed in when [`Picture`] was created. Returned

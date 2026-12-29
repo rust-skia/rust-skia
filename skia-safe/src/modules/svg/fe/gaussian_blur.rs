@@ -1,4 +1,4 @@
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -23,9 +23,7 @@ native_transmutable!(sb::SkSVGFeGaussianBlur_StdDeviation, StdDeviation);
 
 pub type GaussianBlur = RCHandle<sb::SkSVGFeGaussianBlur>;
 
-impl NodeSubtype for sb::SkSVGFeGaussianBlur {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeGaussianBlur => sb::SkSVGFe);
 
 impl_default_make!(GaussianBlur, sb::C_SkSVGFeGaussianBlur_Make);
 
@@ -34,14 +32,14 @@ impl DebugAttributes for GaussianBlur {
 
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
         self.as_base()
-            ._dbg(builder.field("std_deviation", self.std_deviation()));
+            ._dbg(builder.field("std_deviation", &self.std_deviation()));
     }
 }
 
 impl GaussianBlur {
     skia_svg_macros::attrs! {
         SkSVGFeGaussianBlur => {
-            std_deviation: StdDeviation [get(value) => StdDeviation::from_native_ref(value), set(value) => value.into_native()]
+            std_deviation: StdDeviation [get(value) => StdDeviation::from_native_ref(value), set(value) => value.native()]
         }
     }
 }

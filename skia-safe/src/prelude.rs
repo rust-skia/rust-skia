@@ -1,13 +1,10 @@
 #![allow(dead_code)]
-use std::{
-    cell::UnsafeCell,
-    fmt::Debug,
-    hash::{Hash, Hasher},
-    marker::PhantomData,
-    mem,
-    ops::{Deref, DerefMut, Index, IndexMut},
-    ptr, slice,
-};
+use std::cell::UnsafeCell;
+use std::fmt::Debug;
+use std::hash::{Hash, Hasher};
+use std::marker::PhantomData;
+use std::ops::{Index, IndexMut};
+use std::{mem, ptr, slice};
 
 use skia_bindings::{
     C_SkRefCntBase_ref, C_SkRefCntBase_unique, C_SkRefCntBase_unref, SkRefCnt, SkRefCntBase, sk_sp,
@@ -411,13 +408,11 @@ pub(crate) trait NativeSliceAccess<N: NativeDrop> {
 
 impl<N: NativeDrop> NativeSliceAccess<N> for [Handle<N>] {
     fn native(&self) -> &[N] {
-        let ptr = self.first().native_ptr_or_null();
-        unsafe { slice::from_raw_parts(ptr, self.len()) }
+        unsafe { slice::from_raw_parts(self.as_ptr().cast(), self.len()) }
     }
 
     fn native_mut(&mut self) -> &mut [N] {
-        let ptr = self.first_mut().native_ptr_or_null_mut();
-        unsafe { slice::from_raw_parts_mut(ptr, self.len()) }
+        unsafe { slice::from_raw_parts_mut(self.as_mut_ptr().cast(), self.len()) }
     }
 }
 
@@ -582,6 +577,13 @@ impl<N: NativeRefCounted> AsRef<RCHandle<N>> for RCHandle<N> {
 }
 
 impl<N: NativeRefCounted> RCHandle<N> {
+    /// Returns `true` if this handle holds the only reference to its object.
+    ///
+    /// Objects that this object refers to may still be referenced from elsewhere.
+    pub fn is_unique(&self) -> bool {
+        unsafe { N::unique(self.0.as_ptr()) }
+    }
+
     /// Creates an reference counted handle from a native pointer.
     ///
     /// Takes ownership of the object the pointer points to, does not increase the reference count.
@@ -639,13 +641,67 @@ impl<N: NativeRefCounted> RCHandle<N> {
     }
 }
 
+/// Pins the abort that the Skia fork adds to reference-count increments (issue #1411). Without
+/// it, safe code that leaks clones wraps the count, and a drop frees an object that other handles
+/// still use.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod ref_count_overflow_tests {
+    use std::process::Command;
+    use std::{env, mem, ptr};
+
+    use skia_bindings::SkShader;
+
+    use crate::prelude::{NativeAccess, NativeRefCountedBase};
+    use crate::{Color, shaders};
+
+    /// Marks the child process, which runs the overflow.
+    const CHILD_ENV: &str = "SKIA_SAFE_REF_COUNT_OVERFLOW_CHILD";
+
+    /// Checks that a clone past the maximum count aborts. The abort ends the process, so the test
+    /// runs the overflow in a child copy of the test binary.
+    #[test]
+    fn clone_past_maximum_ref_count_aborts() {
+        if env::var_os(CHILD_ENV).is_some() {
+            overflow_ref_count();
+            return;
+        }
+
+        let module = module_path!().split_once("::").unwrap().1;
+        let test_name = format!("{module}::clone_past_maximum_ref_count_aborts");
+        let output = Command::new(env::current_exe().unwrap())
+            .args([test_name.as_str(), "--exact", "--nocapture"])
+            .env(CHILD_ENV, "1")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{stderr}");
+        assert!(stderr.contains("reference count overflow"), "{stderr}");
+    }
+
+    /// Sets the count of a shader one below the maximum and clones it twice, so the second clone
+    /// aborts.
+    fn overflow_ref_count() {
+        let shader = shaders::color(Color::RED);
+        // The count is a `std::atomic<int32_t>`, whose bindgen type has changed before, so the
+        // write goes through an `i32` pointer.
+        unsafe {
+            let base = SkShader::ref_counted_base_ptr(shader.native_mut_force()).cast_mut();
+            let ref_cnt = ptr::addr_of_mut!((*base).fRefCnt).cast::<i32>();
+            ref_cnt.write(i32::MAX - 1);
+        }
+        mem::forget(shader.clone());
+        mem::forget(shader.clone());
+    }
+}
+
 #[cfg(test)]
 mod rc_handle_tests {
     use std::ptr;
 
     use skia_bindings::{SkFontMgr, SkTypeface};
 
-    use crate::{FontMgr, Typeface, prelude::NativeAccessMut};
+    use crate::prelude::NativeAccessMut;
+    use crate::{FontMgr, Typeface};
 
     #[test]
     fn rc_native_ref_null() {
@@ -982,51 +1038,6 @@ impl<E> AsPointerOrNullMut<E> for Option<Vec<E>> {
     }
 }
 
-// Wraps a handle so that the Rust's borrow checker assumes it represents
-// something that borrows something else.
-#[repr(transparent)]
-pub struct Borrows<'a, H>(H, PhantomData<&'a ()>);
-
-impl<H> Deref for Borrows<'_, H> {
-    type Target = H;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-// TODO: this is most likely unsafe because someone could replace the
-// value the reference is pointing to.
-impl<H> DerefMut for Borrows<'_, H> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
-
-impl<H> Borrows<'_, H> {
-    /// Notify that the borrowed dependency is not referred to anymore and return the handle.
-    /// # Safety
-    /// The borrowed dependency must be removed before calling `release()`.
-    pub unsafe fn release(self) -> H {
-        self.0
-    }
-}
-
-pub(crate) trait BorrowsFrom: Sized {
-    fn borrows<D: ?Sized>(self, _dep: &D) -> Borrows<Self>;
-}
-
-impl<T: Sized> BorrowsFrom for T {
-    fn borrows<D: ?Sized>(self, _dep: &D) -> Borrows<Self> {
-        Borrows(self, PhantomData)
-    }
-}
-
-impl<H> Borrows<'_, H> {
-    pub(crate) unsafe fn unchecked_new(h: H) -> Self {
-        Self(h, PhantomData)
-    }
-}
-
 /// Declares a base class for a native type.
 pub trait NativeBase<Base> {
     fn base(&self) -> &Base {
@@ -1038,10 +1049,24 @@ pub trait NativeBase<Base> {
     }
 }
 
+/// A handle that can be sent to another thread and unwrapped there with [`Self::into_inner()`].
+///
+/// Create it with [`ConditionallySend::wrap_send()`].
 pub struct Sendable<H: ConditionallySend>(H);
+
+// Only `Sendable::wrap` may construct a `Sendable`, because it checks that the handle can be sent.
 unsafe impl<H: ConditionallySend> Send for Sendable<H> {}
 
 impl<H: ConditionallySend> Sendable<H> {
+    /// Wraps `handle`, or returns it as the error if it can not be sent to another thread now.
+    fn wrap(handle: H) -> Result<Self, H> {
+        if handle.can_send() {
+            Ok(Self(handle))
+        } else {
+            Err(handle)
+        }
+    }
+
     #[deprecated(note = "Use Sendable::into_inner() instead")]
     pub fn unwrap(self) -> H {
         self.0
@@ -1061,30 +1086,45 @@ where
     }
 }
 
-pub trait ConditionallySend: Sized {
+/// Handles that can be sent to another thread when they hold the only reference to their object.
+///
+/// A type does not implement this trait if its objects can share other objects with the sending
+/// thread. For example, the nodes of an SVG document can be referenced from outside. `Surface`
+/// implements it, but only raster surfaces can be sent, because GPU surfaces share their context.
+///
+/// To find out whether a handle holds the only reference, use [`RCHandle::is_unique()`].
+///
+/// # Safety
+///
+/// [`Self::can_send()`] must return `true` only if every object reachable through the handle is
+/// thread-safe or reachable only through this handle, and none depends on the current thread.
+pub unsafe trait ConditionallySend: Sized {
     /// Returns `true` if the handle can be sent to another thread.
     fn can_send(&self) -> bool;
-    /// Wrap the handle in a type that can be sent to another thread and unwrapped there.
+    /// Wraps the handle in a type that can be sent to another thread and unwrapped there.
     ///
-    /// Guaranteed to succeed of can_send() returns `true`.
-    fn wrap_send(self) -> Result<Sendable<Self>, Self>;
-}
-
-/// `RCHandle<H>` is conditionally Send and can be sent to
-/// another thread when its reference count is 1.
-impl<H: NativeRefCountedBase> ConditionallySend for RCHandle<H> {
-    fn can_send(&self) -> bool {
-        unsafe { H::unique(self.0.as_ptr()) }
-    }
-
+    /// # Errors
+    ///
+    /// Returns the handle if [`Self::can_send()`] returns `false`.
     fn wrap_send(self) -> Result<Sendable<Self>, Self> {
-        if self.can_send() {
-            Ok(Sendable(self))
-        } else {
-            Err(self)
-        }
+        Sendable::wrap(self)
     }
 }
+
+unsafe impl<N: NativeSendWhenUnique> ConditionallySend for RCHandle<N> {
+    fn can_send(&self) -> bool {
+        self.is_unique()
+    }
+}
+
+/// Marks a native type whose [`RCHandle`] can be sent to another thread when it holds the only
+/// reference.
+///
+/// # Safety
+///
+/// Every object reachable from an instance must be thread-safe or reachable only through that
+/// instance. An instance must not depend on the thread that created it.
+pub unsafe trait NativeSendWhenUnique: NativeRefCountedBase {}
 
 /// Functions that are (supposedly) _safer_ variants of the ones Rust provides.
 pub(crate) mod safer {

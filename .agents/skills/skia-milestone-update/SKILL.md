@@ -562,6 +562,27 @@ replays the old milestone's upstream-only commits as if they were fork patches.
   without trying too hard before 1.0, use `#[deprecated]` if needed, look for `todo!()`
   macros that can now be resolved, and review `Send` & `Sync` and `Debug`
   implementations for new wrappers.
+- **Thread safety:** every `Send` and `Sync` implementation of `skia-safe` is a claim about Skia's
+  C++ code, and a milestone can break it without a compile error. Find the claims, and review
+  each one whose C++ class changed, including its subclasses and `.cpp` files:
+
+  ```sh
+  grep -rnE 'unsafe_send_sync!|unsafe impl.* (Send|Sync|NativeSendWhenUnique|ConditionallySend) for' skia-safe/src
+  git -C skia-bindings/skia diff refs/tags/OLD_TAG..refs/tags/NEW_TAG -- src include modules | grep -nE '^[-+].*(mutable |SkOnce|SkMutex|SK_GUARDED_BY|std::atomic|thread_local)'
+  ```
+
+  The second command lists added and removed caches, locks, and atomics. A claim holds only if
+  each state that a `const` method changes is synchronized. `ConditionallySend` for `Surface`
+  also relies on `SkSurface::baseRecorder()` returning a CPU recorder only for raster surfaces,
+  and on raster surfaces copying their pixels before they change while an image snapshot exists.
+  `Surface::draw()` draws a snapshot for that reason, because `SkSurface_Raster::onDraw` shares the
+  pixels without that copy.
+
+  Then run `just test-tsan`, which the `qa` workflow also runs. It needs a nightly toolchain with
+  the component `rust-src`. ThreadSanitizer sees only the code that a test runs, so add a test to
+  `skia-safe/tests/thread_safety.rs` for each new cache of a type that is `Send` or `Sync`. When
+  a claim no longer holds, remove the implementation instead of suppressing the report. Record
+  the reviewed claims in the PR's Thread safety section.
 - **Ported docs:** record every doc ported or changed for the milestone in a
   `# mXX update` section of `skia-safe/docs-porting-tracker.md`, with the header each
   doc comes from and any C++ sentence left out on purpose.

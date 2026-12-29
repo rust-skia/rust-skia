@@ -17,6 +17,8 @@ impl NativeRefCountedBase for SkPathEffect {
     type Base = SkRefCntBase;
 }
 
+unsafe impl NativeSendWhenUnique for SkPathEffect {}
+
 impl NativeFlattenable for SkPathEffect {
     fn native_flattenable(&self) -> &SkFlattenable {
         self.base()

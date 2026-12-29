@@ -1,5 +1,5 @@
 //! SVG morphology filter effect (`feMorphology`), which erodes or dilates the input image.
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -27,9 +27,7 @@ variant_name!(Operator::Dilate);
 
 pub type Morphology = RCHandle<sb::SkSVGFeMorphology>;
 
-impl NodeSubtype for sb::SkSVGFeMorphology {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeMorphology => sb::SkSVGFe);
 
 impl_default_make!(Morphology, sb::C_SkSVGFeMorphology_Make);
 
@@ -39,7 +37,7 @@ impl DebugAttributes for Morphology {
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
         self.as_base()._dbg(
             builder
-                .field("operator", self.operator())
+                .field("operator", &self.operator())
                 .field("radius", &self.radius()),
         );
     }
@@ -48,8 +46,8 @@ impl DebugAttributes for Morphology {
 impl Morphology {
     skia_svg_macros::attrs! {
         SkSVGFeMorphology => {
-            operator: Operator [get(value) => value, set(value) => value],
-            radius: Radius [get(value) => Radius::from_native_ref(value), set(value) => value.into_native()]
+            operator: Operator [get(value) => value, set(value) => &value],
+            radius: Radius [get(value) => Radius::from_native_ref(value), set(value) => value.native()]
         }
     }
 }

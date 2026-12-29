@@ -1,3 +1,5 @@
+use std::{marker::PhantomData, ptr::NonNull};
+
 use skia_bindings as sb;
 
 use crate::{IRect, IVector, Surface, gpu::MutableTextureState, prelude::*};
@@ -20,8 +22,9 @@ variant_name!(InsertStatus::Success);
 /// borrowed for the same lifetime.
 #[derive(Debug)]
 pub struct InsertRecordingInfo<'a> {
-    inner: std::ptr::NonNull<sb::skgpu_graphite_InsertRecordingInfo>,
-    _borrows: std::marker::PhantomData<(
+    inner: NonNull<sb::skgpu_graphite_InsertRecordingInfo>,
+    recording: *const sb::RustRecording,
+    _borrows: PhantomData<(
         &'a mut super::Recording,
         &'a mut Surface,
         &'a MutableTextureState,
@@ -46,12 +49,13 @@ impl<'a> InsertRecordingInfo<'a> {
         // `std::string` in SSO state points into itself, so the struct cannot
         // live in (and be moved with) Rust-owned storage. It is kept at a
         // stable heap address instead (`new`/`delete` on the C++ side).
-        let inner = std::ptr::NonNull::new(unsafe { sb::C_InsertRecordingInfo_new() })
+        let recording = recording.native_ptr();
+        let inner = NonNull::new(unsafe { sb::C_InsertRecordingInfo_new(recording) })
             .expect("C_InsertRecordingInfo_new returned null");
-        unsafe { (*inner.as_ptr()).fRecording = recording.native_ptr() };
         Self {
             inner,
-            _borrows: std::marker::PhantomData,
+            recording,
+            _borrows: PhantomData,
         }
     }
 
@@ -62,17 +66,20 @@ impl<'a> InsertRecordingInfo<'a> {
     /// surface, or [`Context::insert_recording`](super::Context::insert_recording) fails. A
     /// recording without such draws replays nothing into the surface, but can still leave its
     /// texture in a new state through
-    /// [`target_surface_with_state`](Self::target_surface_with_state). The surface must be
-    /// Graphite-backed, or the insert fails.
-    ///
-    /// The texture of the surface must match the [`TextureInfo`](super::TextureInfo) that the
-    /// deferred canvas was made with. Skia checks this only in debug builds, so release builds
-    /// replay the draws into a mismatched texture.
+    /// [`target_surface_with_state`](Self::target_surface_with_state). The surface must be a
+    /// Graphite surface of the context that the recording is inserted into, or the insert fails
+    /// with [`InsertStatus::InvalidRecording`].
     ///
     /// A mipmapped deferred canvas has stricter rules: the surface must have the same dimensions,
     /// and the insert fails with any [translation](Self::target_translation) or
     /// [clip](Self::target_clip).
-    pub fn target_surface(self, surface: &'a mut Surface) -> Self {
+    ///
+    /// # Safety
+    ///
+    /// If the recording contains draws on a deferred canvas, the texture of `surface` must match the
+    /// [`TextureInfo`](super::TextureInfo) that the canvas was made with. Skia doesn't check that,
+    /// and would draw with pipelines that were made for another kind of texture.
+    pub unsafe fn target_surface(self, surface: &'a mut Surface) -> Self {
         unsafe { (*self.inner.as_ptr()).fTargetSurface = surface.native_mut() };
         self
     }
@@ -99,12 +106,16 @@ impl<'a> InsertRecordingInfo<'a> {
     /// The state is set only together with a surface, because Skia applies it to the target
     /// surface without checking that there is one. Only the Vulkan backend applies the state, and
     /// the other backends ignore it.
-    pub fn target_surface_with_state(
+    ///
+    /// # Safety
+    ///
+    /// The requirements of [`target_surface`](Self::target_surface) apply.
+    pub unsafe fn target_surface_with_state(
         self,
         surface: &'a mut Surface,
         state: &'a MutableTextureState,
     ) -> Self {
-        let this = self.target_surface(surface);
+        let this = unsafe { self.target_surface(surface) };
         // Skia only reads the state, but the field is declared as a mutable pointer.
         unsafe {
             (*this.inner.as_ptr()).fTargetTextureState =
@@ -115,6 +126,10 @@ impl<'a> InsertRecordingInfo<'a> {
 
     pub(crate) fn native(&self) -> &sb::skgpu_graphite_InsertRecordingInfo {
         unsafe { self.inner.as_ref() }
+    }
+
+    pub(crate) fn recording(&self) -> *const sb::RustRecording {
+        self.recording
     }
 }
 

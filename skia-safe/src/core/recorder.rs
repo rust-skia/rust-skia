@@ -1,7 +1,10 @@
-//! The [`Recorder`] trait for recording drawing commands, implemented by the borrowed
-//! [`RecorderRef`] and by the [`OwnedRecorder`] that [`Context::make_recorder`] creates.
+//! The [`Recorder`] trait for recording drawing commands, implemented by the `RecordingContext` of
+//! Ganesh, which a `DirectContext` returns from `as_recorder()`, and by the [`OwnedRecorder`] that
+//! [`Context::make_recorder`] creates.
 
-use std::{cell::UnsafeCell, fmt, marker::PhantomData};
+use std::fmt;
+use std::marker::PhantomData;
+use std::ptr;
 
 use crate::{Context, prelude::*};
 use skia_bindings::{self as sb, SkRecorder};
@@ -9,59 +12,21 @@ use skia_bindings::{self as sb, SkRecorder};
 pub type Type = skia_bindings::SkRecorder_Type;
 variant_name!(Type::CPU);
 
-pub trait Recorder: sealed::AsRecorderRef + fmt::Debug {
+/// Records drawing commands for a backend.
+///
+/// Functions that can draw with several backends, such as [`crate::Image::make_subset`], take the
+/// recorder of the backend to use. The trait can't be implemented outside of this crate.
+pub trait Recorder: sealed::NativeRecorder + fmt::Debug {
+    /// Returns the backend that this recorder records for.
     fn ty(&self) -> Type;
     // TODO: Wrap `cpuRecorder()`. Its type `skcpu::Recorder` is private since m159.
 }
 
-pub(crate) mod sealed {
-    pub trait AsRecorderRef {
-        fn as_recorder_ref(&mut self) -> &mut super::RecorderRef;
-    }
-}
-
-#[repr(transparent)]
-pub struct RecorderRef(UnsafeCell<SkRecorder>);
-
-impl NativeAccess for RecorderRef {
-    type Native = SkRecorder;
-
-    fn native(&self) -> &SkRecorder {
-        unsafe { &*self.0.get() }
-    }
-}
-
-impl NativeAccessMut for RecorderRef {
-    fn native_mut(&mut self) -> &mut SkRecorder {
-        unsafe { &mut (*self.0.get()) }
-    }
-}
-
-impl fmt::Debug for RecorderRef {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Recorder")
-            .field("type", &self.ty())
-            .finish()
-    }
-}
-
-impl RecorderRef {
-    pub(crate) fn from_ref_mut(native: &mut SkRecorder) -> &mut Self {
-        unsafe { transmute_ref_mut(native) }
-    }
-}
-
-impl Recorder for RecorderRef {
-    fn ty(&self) -> Type {
-        recorder_type(self.native())
-    }
-}
-
-impl sealed::AsRecorderRef for RecorderRef {
-    fn as_recorder_ref(&mut self) -> &mut RecorderRef {
-        self
-    }
-}
+/// A recorder that belongs to another object, such as a GPU context.
+///
+/// Pass it to functions that take a [`Recorder`], such as [`crate::Image::make_subset`].
+// An unsized type, because safe code could swap two native recorders behind mutable references.
+pub type RecorderRef = dyn Recorder;
 
 /// A recorder that [`Context::make_recorder`] created, deleted when this value drops.
 ///
@@ -109,16 +74,41 @@ impl Recorder for OwnedRecorder<'_> {
     }
 }
 
-impl sealed::AsRecorderRef for OwnedRecorder<'_> {
-    fn as_recorder_ref(&mut self) -> &mut RecorderRef {
-        RecorderRef::from_ref_mut(unsafe { &mut *self.recorder.native_ptr() })
+impl sealed::NativeRecorder for OwnedRecorder<'_> {
+    fn native_recorder(&mut self, _: sealed::Token) -> *mut SkRecorder {
+        self.recorder.native_ptr()
     }
 }
 
-fn recorder_type(recorder: &SkRecorder) -> Type {
+/// Returns the native recorder of `recorder`, or null when `recorder` is `None`.
+///
+/// C++ functions that take an optional recorder need this pointer. It is valid for as long as the
+/// borrow of the recorder.
+pub(crate) fn native_recorder_or_null(recorder: Option<&mut dyn Recorder>) -> *mut SkRecorder {
+    recorder.map_or(ptr::null_mut(), |recorder| {
+        recorder.native_recorder(sealed::Token(()))
+    })
+}
+
+pub(crate) fn recorder_type(recorder: &SkRecorder) -> Type {
     let mut ty = Type::CPU;
     unsafe {
         sb::C_SkRecorder_type(recorder, &mut ty);
     }
     ty
+}
+
+pub(crate) mod sealed {
+    use skia_bindings::SkRecorder;
+
+    /// Gives this crate access to the native recorder and keeps other crates from implementing
+    /// [`super::Recorder`].
+    pub trait NativeRecorder {
+        /// Returns the native recorder, which is valid for as long as the borrow of `self`.
+        fn native_recorder(&mut self, _: Token) -> *mut SkRecorder;
+    }
+
+    /// Proves that this module makes the call, because a `dyn Recorder` offers the functions of its
+    /// supertraits to every crate.
+    pub struct Token(pub(super) ());
 }

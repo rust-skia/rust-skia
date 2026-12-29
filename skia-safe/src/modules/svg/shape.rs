@@ -7,15 +7,13 @@ mod rect;
 
 pub use self::{circle::Circle, ellipse::Ellipse, line::Line, path::Path, poly::Poly, rect::Rect};
 
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::prelude::*;
 use skia_bindings as sb;
 
 pub type Shape = RCHandle<sb::SkSVGShape>;
 
-impl NodeSubtype for sb::SkSVGShape {
-    type Base = sb::SkSVGTransformableNode;
-}
+node_subtype!(sb::SkSVGShape => sb::SkSVGTransformableNode);
 
 impl DebugAttributes for Shape {
     const NAME: &'static str = "Shape";

@@ -1,4 +1,5 @@
 #include "bindings.h"
+#include "ganesh.h"
 
 // for VSCode
 // TODO: remove that and add proper CMake support for VSCode
@@ -153,15 +154,9 @@ extern "C" const GrGLInterface* C_GrGLInterface_MakeAssembledInterface(void *ctx
 
 extern "C" GrDirectContext* C_GrDirectContext_MakeGL(GrGLInterface* interface, const GrContextOptions* options) {
     if (interface) {
-        if (options) {
-            return GrDirectContexts::MakeGL(sp(interface), *options).release();
-        }
-        return GrDirectContexts::MakeGL(sp(interface)).release();
+        return GrDirectContexts::MakeGL(sp(interface), usableOptions(options)).release();
     }
-    if (options) {
-        return GrDirectContexts::MakeGL(*options).release();
-    }
-    return GrDirectContexts::MakeGL().release();
+    return GrDirectContexts::MakeGL(usableOptions(options)).release();
 }
 
 extern "C" SkContext* C_SkContexts_MakeGaneshGL(
@@ -169,7 +164,7 @@ extern "C" SkContext* C_SkContexts_MakeGaneshGL(
     const SkContextOptions* contextOptions,
     const GrContextOptions* grOptions) {
     return SkContexts::MakeGanesh(
-        sp(interface), *contextOptions, grOptions ? *grOptions : GrContextOptions()).release();
+        sp(interface), *contextOptions, usableOptions(grOptions)).release();
 }
 
 //

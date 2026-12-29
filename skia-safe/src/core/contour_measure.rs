@@ -18,6 +18,8 @@ impl NativeRefCountedBase for SkContourMeasure {
     type Base = SkRefCntBase;
 }
 
+unsafe impl NativeSendWhenUnique for SkContourMeasure {}
+
 bitflags! {
     /// Flags that control what [`ContourMeasure::get_matrix()`] computes.
     #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

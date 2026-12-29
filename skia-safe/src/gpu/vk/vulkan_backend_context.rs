@@ -65,8 +65,8 @@ impl BackendContext<'_> {
     )]
     #[allow(deprecated)]
     /// # Safety
-    /// `instance`, `physical_device`, `device`, and `queue` must outlive the `BackendContext`
-    /// returned.
+    /// The Vulkan objects must outlive the returned `BackendContext` as described at
+    /// [`Builder::build()`].
     pub unsafe fn new(
         instance: Instance,
         physical_device: PhysicalDevice,
@@ -94,8 +94,8 @@ impl BackendContext<'_> {
         note = "use BackendContext::new_builder(...).with_extensions(...).build()"
     )]
     /// # Safety
-    /// `instance`, `physical_device`, `device`, and `queue` must outlive the `BackendContext`
-    /// returned.
+    /// The Vulkan objects must outlive the returned `BackendContext` as described at
+    /// [`Builder::build()`].
     pub unsafe fn new_with_extensions<'a>(
         instance: Instance,
         physical_device: PhysicalDevice,

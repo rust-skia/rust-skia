@@ -173,19 +173,21 @@ mod window {
             let surfaces: [_; BUFFER_COUNT] = std::array::from_fn(|i| {
                 let resource = unsafe { swap_chain.GetBuffer(i as u32).unwrap() };
 
-                let backend_render_target = gpu::backend_render_targets::make_d3d(
-                    window.inner_size().into(),
-                    &TextureResourceInfo {
-                        resource,
-                        alloc: None,
-                        resource_state: D3D12_RESOURCE_STATE_COMMON,
-                        format: DXGI_FORMAT_R8G8B8A8_UNORM,
-                        sample_count: 1,
-                        level_count: 0,
-                        sample_quality_pattern: DXGI_STANDARD_MULTISAMPLE_QUALITY_PATTERN,
-                        protected: Protected::No,
-                    },
-                );
+                let backend_render_target = unsafe {
+                    gpu::backend_render_targets::make_d3d(
+                        window.inner_size().into(),
+                        &TextureResourceInfo {
+                            resource,
+                            alloc: None,
+                            resource_state: D3D12_RESOURCE_STATE_COMMON,
+                            format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                            sample_count: 1,
+                            level_count: 0,
+                            sample_quality_pattern: DXGI_STANDARD_MULTISAMPLE_QUALITY_PATTERN,
+                            protected: Protected::No,
+                        },
+                    )
+                };
 
                 let surface = surfaces::wrap_backend_render_target(
                     &mut direct_context,

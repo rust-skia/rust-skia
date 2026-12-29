@@ -1,7 +1,8 @@
 use skia_bindings as sb;
 
 use super::ScriptRunIterator;
-use crate::{Borrows, FontMgr, FourByteTag, Shaper, prelude::*};
+use crate::prelude::*;
+use crate::{FontMgr, FourByteTag, Shaper};
 
 pub fn shaper_driven_wrapper(fallback_font_mgr: impl Into<Option<FontMgr>>) -> Option<Shaper> {
     #[cfg(feature = "embed-icudtl")]
@@ -33,7 +34,7 @@ pub fn shape_dont_wrap_or_reorder(fallback_font_mgr: impl Into<Option<FontMgr>>)
 pub fn script_run_iterator(
     utf8: &str,
     script: impl Into<Option<FourByteTag>>,
-) -> Borrows<ScriptRunIterator> {
+) -> ScriptRunIterator<'_> {
     let script = script.into();
     if let Some(tag) = script {
         Shaper::new_script_run_iterator(utf8, tag)

@@ -1,4 +1,4 @@
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{impl_default_make, prelude::*, scalar};
 use skia_bindings as sb;
 
@@ -7,9 +7,7 @@ variant_name!(ColorMatrixKind::Matrix);
 
 pub type ColorMatrix = RCHandle<sb::SkSVGFeColorMatrix>;
 
-impl NodeSubtype for sb::SkSVGFeColorMatrix {
-    type Base = sb::SkSVGFe;
-}
+node_subtype!(sb::SkSVGFeColorMatrix => sb::SkSVGFe);
 
 impl_default_make!(ColorMatrix, sb::C_SkSVGFeColorMatrix_Make);
 
@@ -20,7 +18,7 @@ impl DebugAttributes for ColorMatrix {
         self.as_base()._dbg(
             builder
                 .field("values", &self.values())
-                .field("kind", self.kind()),
+                .field("kind", &self.kind()),
         );
     }
 }
@@ -28,16 +26,18 @@ impl DebugAttributes for ColorMatrix {
 impl ColorMatrix {
     skia_svg_macros::attrs! {
         SkSVGFeColorMatrix => {
-            "type" as kind: ColorMatrixKind [get(value) => value, set(value) => value]
+            "type" as kind: ColorMatrixKind [get(value) => value, set(value) => &value]
         }
     }
 
-    pub fn values(&self) -> &[scalar] {
+    /// Returns a copy of the `values` attribute.
+    pub fn values(&self) -> Vec<scalar> {
         unsafe {
             safer::from_raw_parts(
                 sb::C_SkSVGFeColorMatrix_getValues(self.native()),
                 sb::C_SkSVGFeColorMatrix_getValuesCount(self.native()),
             )
+            .to_vec()
         }
     }
 }

@@ -24,8 +24,10 @@ use super::resources::NativeResourceProvider;
 /// A Lottie animation that can be rendered to a canvas.
 ///
 /// Animations are reference-counted and can be cloned cheaply.
+///
+/// An animation is neither [`Send`] nor [`Sync`], because [`Animation::seek()`] changes the state
+/// that all clones share. Create an animation on the thread that renders it.
 pub type Animation = RCHandle<sb::skottie_Animation>;
-unsafe_send_sync!(Animation);
 require_base_type!(sb::skottie_Animation, SkNVRefCnt);
 
 impl NativeRefCounted for sb::skottie_Animation {
@@ -264,7 +266,7 @@ impl Animation {
         unsafe {
             sb::C_skottie_Animation_render(
                 self.native(),
-                canvas.native_ptr(),
+                canvas.lock().ptr(),
                 dst.as_ref()
                     .map(|r| r.native() as *const _)
                     .unwrap_or(std::ptr::null()),
@@ -286,7 +288,7 @@ impl Animation {
         unsafe {
             sb::C_skottie_Animation_render_with_flags(
                 self.native(),
-                canvas.native_ptr(),
+                canvas.lock().ptr(),
                 dst.as_ref()
                     .map(|r| r.native() as *const _)
                     .unwrap_or(std::ptr::null()),

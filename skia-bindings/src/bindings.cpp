@@ -129,6 +129,8 @@
 #include "include/utils/SkParsePath.h"
 #include "include/utils/SkShadowUtils.h"
 #include "include/utils/SkTextUtils.h"
+// for SkTextBlobRunIterator
+#include "src/core/SkTextBlobPriv.h"
 
 extern "C" void C_Bindings_Types(Sink<bool>) {}
 
@@ -557,7 +559,22 @@ extern "C" SkImage* C_SkImages_RasterFromData(const SkImageInfo* info, SkData* p
 }
 
 extern "C" SkImage* C_SkImages_MakeWithFilter(SkImage* image, const SkImageFilter* imageFilter, const SkIRect* subset, const SkIRect* clipBounds, SkIRect* outSubset, SkIPoint* offset) {
-    return SkImages::MakeWithFilter(sk_sp(image), imageFilter, *subset, *clipBounds, outSubset, offset).release();
+    sk_sp<SkImage> filtered = SkImages::MakeWithFilter(sk_sp(image), imageFilter, *subset, *clipBounds, outSubset, offset);
+    if (!filtered) {
+        // The filter has no result, for example because `subset` is not inside of the image.
+        return nullptr;
+    }
+
+    // A filter can pass on the pixels of a surface's snapshot. The surface draws into them again once
+    // the snapshot is gone, which would change the filtered image, too. So pixels that can change are
+    // copied. `asLegacyBitmap()` tells them apart, because it shares only pixels that never change.
+    SkPixmap pixels;
+    filtered->peekPixels(&pixels); // Always succeeds, because this filters on the CPU.
+    SkBitmap unchanging;
+    if (filtered->asLegacyBitmap(&unchanging) && unchanging.getPixels() == pixels.addr()) {
+        return filtered.release();
+    }
+    return SkImages::RasterFromPixmapCopy(pixels).release();
 }
 
 extern "C" SkShader* C_SkImage_makeShader(
@@ -1320,22 +1337,6 @@ extern "C" void C_SkCanvas_drawAtlas(
         SkSpan(tex, xformCount),
         SkSpan(colors, colors == nullptr ? 0 : xformCount),
         mode, *sampling, cullRect, paint);
-}
-
-//
-// core/SkAutoCanvasRestore.h
-//
-
-extern "C" void C_SkAutoCanvasRestore_Construct(SkAutoCanvasRestore* uninitialized, SkCanvas* canvas, bool doSave) {
-    new (uninitialized) SkAutoCanvasRestore(canvas, doSave);
-}
-
-extern "C" void C_SkAutoCanvasRestore_destruct(const SkAutoCanvasRestore* self) {
-    self->~SkAutoCanvasRestore();
-}
-
-extern "C" void C_SkAutoCanvasRestore_restore(SkAutoCanvasRestore* self) {
-    self->restore();
 }
 
 //
@@ -2140,7 +2141,19 @@ extern "C" void C_SkTextBlobBuilder_destruct(SkTextBlobBuilder* self) {
 }
 
 extern "C" SkTextBlob* C_SkTextBlobBuilder_make(SkTextBlobBuilder* self) {
-    return self->make().release();
+    auto blob = self->make();
+    if (!blob) return nullptr;
+
+    // When the blob is drawn into a PDF, Skia uses the clusters as offsets into the text without a
+    // check, so a cluster past the end would make it read memory outside of the text.
+    for (SkTextBlobRunIterator it(blob.get()); !it.done(); it.next()) {
+        const uint32_t* clusters = it.clusters();
+        if (!clusters) continue;
+        for (uint32_t i = 0; i < it.glyphCount(); ++i) {
+            if (clusters[i] > it.textSize()) return nullptr;
+        }
+    }
+    return blob.release();
 }
 
 //
@@ -3465,14 +3478,6 @@ extern "C" void C_SkYUVAPixmaps_destruct(SkYUVAPixmaps* self) {
     self->~SkYUVAPixmaps();
 }
 
-extern "C" void C_SkYUVAPixmaps_MakeCopy(const SkYUVAPixmaps* self, SkYUVAPixmaps* uninitialized) {
-    new (uninitialized) SkYUVAPixmaps(SkYUVAPixmaps::MakeCopy(*self));
-}
-
-extern "C" void C_SkYUVAPixmaps_Allocate(SkYUVAPixmaps* uninitialized, const SkYUVAPixmapInfo* yuvaPixmapInfo) {
-    new (uninitialized) SkYUVAPixmaps(SkYUVAPixmaps::Allocate(*yuvaPixmapInfo));
-}
-
 extern "C" void C_SkYUVAPixmaps_FromData(SkYUVAPixmaps* uninitialized, const SkYUVAPixmapInfo* yuvaPixmapInfo, SkData* data) {
     new (uninitialized) SkYUVAPixmaps(SkYUVAPixmaps::FromData(*yuvaPixmapInfo, sp(data)));
 }
@@ -4506,6 +4511,11 @@ public:
         m_onDrawAnnotation(onDrawAnnotation)
     {}
 
+    SkCanvas *target() const {
+        // `SkPaintFilterCanvas` forwards to exactly one canvas.
+        return this->fList[0];
+    }
+
 protected:
     bool onFilter(SkPaint &paint) const override {
         return (this->m_onFilter)(this->m_filter, &paint);
@@ -4525,6 +4535,11 @@ extern "C" SkCanvas* C_RustPaintFilterCanvas_new(
     void (*onDrawAnnotation)(void *, const SkRect *, const char *, SkData *)
 ) {
     return new RustPaintFilterCanvas(target, filter, onFilter, onDrawAnnotation);
+}
+
+// `self` must have been created by `C_RustPaintFilterCanvas_new`.
+extern "C" SkCanvas* C_RustPaintFilterCanvas_target(const SkCanvas *self) {
+    return static_cast<const RustPaintFilterCanvas *>(self)->target();
 }
 
 //

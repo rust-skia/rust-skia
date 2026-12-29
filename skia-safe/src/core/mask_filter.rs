@@ -16,6 +16,8 @@ impl NativeRefCountedBase for SkMaskFilter {
     type Base = SkRefCntBase;
 }
 
+unsafe impl NativeSendWhenUnique for SkMaskFilter {}
+
 impl NativeFlattenable for SkMaskFilter {
     fn native_flattenable(&self) -> &SkFlattenable {
         self.base()

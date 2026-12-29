@@ -6,6 +6,8 @@ use skia_bindings::{self as sb, SkCustomTypefaceBuilder};
 use std::fmt;
 
 pub type CustomTypefaceBuilder = Handle<SkCustomTypefaceBuilder>;
+// A `Drawable` glyph stays shared with the caller, although drawables are not thread-safe. This is
+// sound, because only the generation ID of a drawable changes, and typefaces never read it.
 unsafe_send_sync!(CustomTypefaceBuilder);
 
 impl NativeDrop for SkCustomTypefaceBuilder {

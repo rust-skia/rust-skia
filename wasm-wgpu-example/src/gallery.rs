@@ -1229,7 +1229,8 @@ fn vertices(canvas: &Canvas, resources: &Resources, _: f32) {
         &positions,
         &colors,
         None,
-    );
+    )
+    .unwrap();
     canvas.draw_vertices(&vertices, BlendMode::Dst, &paint(Color::BLACK));
 
     if let Some(image) = &resources.png {
@@ -1247,7 +1248,8 @@ fn vertices(canvas: &Canvas, resources: &Resources, _: f32) {
             &texs,
             &colors,
             Some(&[0, 1, 2, 1, 3, 2]),
-        );
+        )
+        .unwrap();
         let p = shaded(image.to_shader(None, SamplingOptions::default(), None));
         canvas.draw_vertices(&vertices, BlendMode::Modulate, &p);
 

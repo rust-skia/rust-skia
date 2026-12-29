@@ -1,15 +1,13 @@
 use crate::{
     impl_default_make,
     prelude::*,
-    svg::{DebugAttributes, Length, NodeSubtype},
+    svg::{DebugAttributes, Length, node_subtype},
 };
 use skia_bindings as sb;
 
 pub type Radial = RCHandle<sb::SkSVGRadialGradient>;
 
-impl NodeSubtype for sb::SkSVGRadialGradient {
-    type Base = sb::SkSVGGradient;
-}
+node_subtype!(sb::SkSVGRadialGradient => sb::SkSVGGradient);
 
 impl_default_make!(Radial, sb::C_SkSVGRadialGradient_Make);
 
@@ -31,11 +29,11 @@ impl DebugAttributes for Radial {
 impl Radial {
     skia_svg_macros::attrs! {
         SkSVGRadialGradient => {
-            cx: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            cy: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            r: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            fx?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()],
-            fy?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()]
+            cx: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            cy: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            r: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            fx?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()],
+            fy?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()]
         }
     }
 }

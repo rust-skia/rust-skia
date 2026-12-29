@@ -1,12 +1,10 @@
-use super::{BoundingBoxUnits, DebugAttributes, Length, NodeSubtype};
+use super::{BoundingBoxUnits, DebugAttributes, Length, node_subtype};
 use crate::{impl_default_make, prelude::*};
 use skia_bindings as sb;
 
 pub type Mask = RCHandle<sb::SkSVGMask>;
 
-impl NodeSubtype for sb::SkSVGMask {
-    type Base = sb::SkSVGContainer;
-}
+node_subtype!(sb::SkSVGMask => sb::SkSVGContainer, _base._base);
 
 impl_default_make!(Mask, sb::C_SkSVGMask_Make);
 
@@ -20,8 +18,8 @@ impl DebugAttributes for Mask {
                 .field("y", &self.y())
                 .field("width", &self.width())
                 .field("height", &self.height())
-                .field("mask_units", self.mask_units())
-                .field("mask_content_units", self.mask_content_units()),
+                .field("mask_units", &self.mask_units())
+                .field("mask_content_units", &self.mask_content_units()),
         );
     }
 }
@@ -29,12 +27,12 @@ impl DebugAttributes for Mask {
 impl Mask {
     skia_svg_macros::attrs! {
         SkSVGMask => {
-            x: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            y: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            width: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            height: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            mask_units: BoundingBoxUnits [get(value) => &value.fType, set(value) => sb::SkSVGObjectBoundingBoxUnits { fType: value }],
-            mask_content_units: BoundingBoxUnits [get(value) => &value.fType, set(value) => sb::SkSVGObjectBoundingBoxUnits { fType: value }]
+            x: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            y: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            width: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            height: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            mask_units: BoundingBoxUnits [get(value) => &value.fType, set(value) => &sb::SkSVGObjectBoundingBoxUnits { fType: value }],
+            mask_content_units: BoundingBoxUnits [get(value) => &value.fType, set(value) => &sb::SkSVGObjectBoundingBoxUnits { fType: value }]
         }
     }
 }

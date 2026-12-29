@@ -95,7 +95,10 @@ impl VulkanRenderer {
                     // use that.
                     image_extent: window_size.into(),
 
-                    image_usage: ImageUsage::COLOR_ATTACHMENT,
+                    // Skia doesn't only draw into the images, it also copies from and to them.
+                    image_usage: ImageUsage::COLOR_ATTACHMENT
+                        | ImageUsage::TRANSFER_SRC
+                        | ImageUsage::TRANSFER_DST,
 
                     image_format,
 
@@ -389,10 +392,13 @@ fn surface_for_image(skia_ctx: &mut gpu::DirectContext, image: Arc<Image>) -> sk
         )
     };
 
-    let render_target = &backend_render_targets::make_vk(
-        (width.try_into().unwrap(), height.try_into().unwrap()),
-        image_info,
-    );
+    // Skia doesn't keep the image alive, the swapchain does.
+    let render_target = &unsafe {
+        backend_render_targets::make_vk(
+            (width.try_into().unwrap(), height.try_into().unwrap()),
+            image_info,
+        )
+    };
 
     surfaces::wrap_backend_render_target(
         skia_ctx,

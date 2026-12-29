@@ -1,28 +1,36 @@
-use super::{DebugAttributes, NodeSubtype};
+use super::{DebugAttributes, node_subtype};
 use crate::{Matrix, prelude::*};
 use skia_bindings as sb;
 
 pub type TransformableNode = RCHandle<sb::SkSVGTransformableNode>;
 
-impl NodeSubtype for sb::SkSVGTransformableNode {
-    type Base = sb::SkSVGNode;
-}
+node_subtype!(sb::SkSVGTransformableNode => sb::SkSVGNode);
 
 impl DebugAttributes for TransformableNode {
     const NAME: &'static str = "TransformableNode";
 
     fn _dbg(&self, builder: &mut std::fmt::DebugStruct) {
         self.as_base()
-            ._dbg(builder.field("transform", self.transform()));
+            ._dbg(builder.field("transform", &self.transform()));
     }
 }
 
 impl TransformableNode {
-    pub fn set_transform(&mut self, transform: &Matrix) {
-        unsafe { sb::C_SkSVGTransformableNode_setTransform(self.native_mut(), transform.native()) }
+    /// Sets the `transform` attribute.
+    ///
+    /// The change is visible through all handles to this node.
+    ///
+    /// Must not be called by a resource provider while this node is rendered. The process aborts if
+    /// it is.
+    pub fn set_transform(&self, transform: &Matrix) {
+        self.assert_not_being_rendered();
+        unsafe {
+            sb::C_SkSVGTransformableNode_setTransform(self.native_mut_force(), transform.native())
+        }
     }
 
-    pub fn transform(&self) -> &Matrix {
-        Matrix::from_native_ref(&self.native().fTransform)
+    /// Returns a copy of the `transform` attribute.
+    pub fn transform(&self) -> Matrix {
+        *Matrix::from_native_ref(&self.native().fTransform)
     }
 }

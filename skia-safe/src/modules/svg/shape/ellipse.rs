@@ -1,15 +1,13 @@
 use crate::{
     impl_default_make,
     prelude::*,
-    svg::{DebugAttributes, Length, NodeSubtype},
+    svg::{DebugAttributes, Length, node_subtype},
 };
 use skia_bindings as sb;
 
 pub type Ellipse = RCHandle<sb::SkSVGEllipse>;
 
-impl NodeSubtype for sb::SkSVGEllipse {
-    type Base = sb::SkSVGShape;
-}
+node_subtype!(sb::SkSVGEllipse => sb::SkSVGShape);
 
 impl_default_make!(Ellipse, sb::C_SkSVGEllipse_Make);
 
@@ -30,10 +28,10 @@ impl DebugAttributes for Ellipse {
 impl Ellipse {
     skia_svg_macros::attrs! {
         SkSVGEllipse => {
-            cx: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            cy: Length [get(value) => Length::from_native_ref(value), set(value) => value.into_native()],
-            rx?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()],
-            ry?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.into_native()]
+            cx: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            cy: Length [get(value) => Length::from_native_ref(value), set(value) => value.native()],
+            rx?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()],
+            ry?: Length [get(value) => value.map(Length::from_native_ref), set(value) => value.native()]
         }
     }
 }

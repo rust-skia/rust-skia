@@ -1,4 +1,5 @@
 #include "bindings.h"
+#include "ganesh.h"
 
 #include "include/core/SkContext.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
@@ -117,10 +118,7 @@ extern "C" void C_GrBackendRenderTargets_SetD3DResourceState(
 extern "C" GrDirectContext* C_GrDirectContexts_MakeD3D(
     const GrD3DBackendContext* backendContext,
     const GrContextOptions* options) {
-    if (options) {
-        return GrDirectContexts::MakeD3D(*backendContext, *options).release();
-    }
-    return GrDirectContexts::MakeD3D(*backendContext).release();
+    return GrDirectContexts::MakeD3D(*backendContext, usableOptions(options)).release();
 }
 
 extern "C" GrDirectContext* C_GrDirectContext_MakeD3D(
@@ -134,5 +132,5 @@ extern "C" SkContext* C_SkContexts_MakeGaneshD3D(
     const SkContextOptions* contextOptions,
     const GrContextOptions* grOptions) {
     return SkContexts::MakeGanesh(
-        *backendContext, *contextOptions, grOptions ? *grOptions : GrContextOptions()).release();
+        *backendContext, *contextOptions, usableOptions(grOptions)).release();
 }

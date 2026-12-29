@@ -11,7 +11,8 @@ use sb::{SkFlattenable, SkRuntimeEffect_Child};
 use skia_bindings::{
     self as sb, ShaderBuilderUniformResult, SkRefCntBase, SkRuntimeEffect, SkRuntimeEffect_Uniform,
 };
-use std::{fmt, marker::PhantomData, ops::DerefMut, ptr};
+use std::marker::PhantomData;
+use std::{fmt, ptr};
 
 /// Reflected description of a uniform variable in the effect's SkSL.
 pub type Uniform = Handle<SkRuntimeEffect_Uniform>;
@@ -286,7 +287,7 @@ impl RuntimeEffect {
             .collect();
         let children_ptr = children
             .first_mut()
-            .map(|c| c.deref_mut() as *mut _)
+            .map(|c| c as *mut _)
             .unwrap_or(ptr::null_mut());
         Shader::from_ptr(unsafe {
             sb::C_SkRuntimeEffect_makeShader(
@@ -315,7 +316,7 @@ impl RuntimeEffect {
             .unwrap_or_default();
         let children_ptr = children
             .first_mut()
-            .map(|c| c.deref_mut() as *mut _)
+            .map(|c| c as *mut _)
             .unwrap_or(ptr::null_mut());
         ColorFilter::from_ptr(unsafe {
             sb::C_SkRuntimeEffect_makeColorFilter(
@@ -343,7 +344,7 @@ impl RuntimeEffect {
             .unwrap_or_default();
         let children_ptr = children
             .first_mut()
-            .map(|c| c.deref_mut() as *mut _)
+            .map(|c| c as *mut _)
             .unwrap_or(ptr::null_mut());
         Blender::from_ptr(unsafe {
             sb::C_SkRuntimeEffect_makeBlender(
@@ -516,7 +517,10 @@ impl ChildPtr {
         }
     }
 
-    pub(crate) fn native(&self) -> Borrows<sb::SkRuntimeEffect_ChildPtr> {
+    /// Returns a native child that points to this child without a reference count.
+    ///
+    /// It must not be used after `self` is dropped.
+    pub(crate) fn native(&self) -> sb::SkRuntimeEffect_ChildPtr {
         let flattenable: *mut SkFlattenable = match self {
             // casting to &T &mut T is UB, so we don't use the base() indirection and directly cast
             // to a pointer.
@@ -531,7 +535,6 @@ impl ChildPtr {
                 _phantom_0: PhantomData,
             },
         }
-        .borrows(self)
     }
 }
 
@@ -674,7 +677,7 @@ impl RuntimeShaderBuilder {
                 name.len(),
                 native_child
                     .as_ref()
-                    .map_or(ptr::null(), |native| &**native as *const _),
+                    .map_or(ptr::null(), |native| native as *const _),
             )
         };
         if found {

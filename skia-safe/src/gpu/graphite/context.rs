@@ -67,9 +67,10 @@ impl Context {
     ///
     /// # Returns
     /// [`InsertStatus::Success`], or the specific failure reason (see the
-    /// [`InsertStatus`] variants).
+    /// [`InsertStatus`] variants). A recording or a target surface of another context is an
+    /// [`InsertStatus::InvalidRecording`].
     pub fn insert_recording(&mut self, info: &InsertRecordingInfo<'_>) -> InsertStatus {
-        unsafe { sb::C_Context_insertRecording(self.native_ptr(), info.native()) }
+        unsafe { sb::C_Context_insertRecording(self.native_ptr(), info.recording(), info.native()) }
     }
 
     /// Submit pending work to the GPU
@@ -124,9 +125,18 @@ impl Context {
     /// [`crate::gpu::BackendApi`] of the [`Context`] then nothing happens.
     ///
     /// Otherwise this will delete/release the backend object that is wrapped in the
-    /// [`BackendTexture`]. The [`BackendTexture`] will be reset to an invalid state and should not
-    /// be used again.
-    pub fn delete_backend_texture(&mut self, texture: &BackendTexture) {
+    /// [`BackendTexture`].
+    ///
+    /// # Safety
+    ///
+    /// The caller must own the texture, and it must come from the 3D API device of this context. A
+    /// texture that was already deleted, or that another party releases, would be freed twice. On
+    /// Metal the call releases one reference, which the handle does not hold itself.
+    ///
+    /// The GPU must have finished all work that uses the texture. `texture`, its copies, and the
+    /// surfaces and images that wrap it must not be used afterwards. `texture` still reports to be
+    /// valid.
+    pub unsafe fn delete_backend_texture(&mut self, texture: &BackendTexture) {
         unsafe {
             sb::C_Context_deleteBackendTexture(self.native_ptr(), texture.native());
         }
@@ -182,7 +192,9 @@ impl Context {
     /// pixel to start reading from.
     ///
     /// # Returns
-    /// `true` if the pixels were read back successfully.
+    /// `true` if the pixels were read back successfully. Always `false` for a surface of another
+    /// context, and in a browser, where the GPU finishes its work only after the caller returned
+    /// to the event loop.
     ///
     /// [`Surface::read_pixels`]: crate::Surface::read_pixels
     pub fn read_pixels(

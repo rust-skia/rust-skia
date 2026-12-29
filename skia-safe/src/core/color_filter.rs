@@ -15,6 +15,8 @@ impl NativeRefCountedBase for SkColorFilter {
     type Base = SkRefCntBase;
 }
 
+unsafe impl NativeSendWhenUnique for SkColorFilter {}
+
 impl NativeBase<SkFlattenable> for SkColorFilter {}
 
 impl NativeFlattenable for SkColorFilter {

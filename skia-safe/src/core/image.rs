@@ -8,10 +8,12 @@ use skia_bindings::{self as sb, SkImage, SkImage_AsyncReadResult, SkRefCntBase};
 
 use crate::gpu;
 use crate::prelude::*;
+use crate::recorder::native_recorder_or_null;
 use crate::{
     AlphaType, Bitmap, ColorSpace, ColorType, Data, EncodedImageFormat, IPoint, IRect, ISize,
-    ImageFilter, ImageGenerator, ImageInfo, Matrix, Paint, Picture, Pixmap, Recorder,
-    SamplingOptions, Shader, SurfaceProps, TextureCompressionType, TileMode, YUVColorSpace,
+    ImageFilter, ImageGenerator, ImageInfo, Matrix, Paint, Picture, Pixel, Pixmap, PixmapRef,
+    Recorder, SamplingOptions, Shader, SurfaceProps, TextureCompressionType, TileMode,
+    YUVColorSpace,
 };
 
 pub use super::CubicResampler;
@@ -25,7 +27,7 @@ pub use images::BitDepth;
 pub mod images {
     //! Factory functions for creating [`crate::Image`]s, e.g. from a [`crate::Bitmap`], compressed
     //! data, or a [`crate::Picture`].
-    use std::{mem, ptr};
+    use std::mem;
 
     use skia_bindings as sb;
 
@@ -102,13 +104,11 @@ pub mod images {
         data: impl Into<Data>,
         alpha_type: impl Into<Option<AlphaType>>,
     ) -> Option<Image> {
+        let alpha_type = alpha_type.into();
         Image::from_ptr(unsafe {
             sb::C_SkImages_DeferredFromEncodedData(
                 data.into().into_ptr(),
-                alpha_type
-                    .into()
-                    .map(|at| &at as *const _)
-                    .unwrap_or(ptr::null()),
+                alpha_type.as_ptr_or_null(),
             )
         })
     }
@@ -203,27 +203,19 @@ pub mod images {
         })
     }
 
-    /// Creates a filtered [`Image`] on the CPU. filter processes the src image, potentially
-    /// changing the color, position, and size. subset is the bounds of src that are processed by
-    /// filter. `clip_bounds` is the expected bounds of the filtered [`Image`]. `out_subset` is
-    /// required storage for the actual bounds of the filtered [`Image`]. `offset` is required
-    /// storage for translation of returned [`Image`].
+    /// Creates a filtered [`Image`] on the CPU. The filter processes `image`, and can change its
+    /// colors, position, and size.
     ///
-    /// Returns `None` a filtered result could not be created.
+    /// Returns the filtered image, the part of it that holds the result, and the offset to draw it
+    /// at. Returns `None` if `subset` is not inside of `image`, or if the filter has no result.
     ///
-    /// Useful for animation of [`ImageFilter`] that varies size from frame to frame. `out_subset`
-    /// describes the valid bounds of returned image. offset translates the returned [`Image`] to
-    /// keep subsequent animation frames aligned with respect to each other.
+    /// The part and the offset are useful for the animation of an [`ImageFilter`] whose size varies
+    /// from frame to frame. The offset keeps the frames aligned with each other.
     ///
-    /// * `src` - the image to be filtered
-    /// * `filter` - the image filter to be applied
-    /// * `subset` - bounds of [`Image`] processed by filter
-    /// * `clip_bounds` - expected bounds of filtered [`Image`]
-    ///
-    /// Returns filtered [`Image`], or `None`:
-    /// * `out_subset` - storage for returned [`Image`] bounds
-    /// * `offset` - storage for returned [`Image`] translation Returns: filtered [`Image`], or
-    ///   `None`
+    /// * `image` - the image to be filtered
+    /// * `image_filter` - the image filter to be applied
+    /// * `subset` - the bounds of `image` that the filter processes
+    /// * `clip_bounds` - the expected bounds of the filtered [`Image`]
     pub fn make_with_filter(
         image: impl Into<Image>,
         image_filter: &ImageFilter,
@@ -243,8 +235,7 @@ pub mod images {
                 offset.native_mut(),
             ))
         }
-        .map(|i| (i, out_subset, offset));
-        None
+        .map(|i| (i, out_subset, offset))
     }
 }
 
@@ -317,7 +308,7 @@ impl AsyncReadResult {
 
 /// Moves `callback` to the heap and returns the C callback and context that Skia's
 /// `ReadPixelsCallback` adapter invokes it with.
-pub(crate) fn read_pixels_callback<F: FnOnce(Option<AsyncReadResult>) + 'static>(
+pub(crate) fn read_pixels_callback<F: FnOnce(Option<AsyncReadResult>) + Send + 'static>(
     callback: F,
 ) -> (sb::C_ReadPixelsCallback, *mut c_void) {
     unsafe extern "C" fn call<F: FnOnce(Option<AsyncReadResult>)>(
@@ -361,6 +352,15 @@ native_transmutable!(sb::SkImage_RequiredProperties, RequiredProperties);
 /// GPU texture, YUV_ColorSpace data, or hardware buffer. Encoded streams supported
 /// include BMP, GIF, HEIF, ICO, JPEG, PNG, WBMP, WebP. Supported encoding details
 /// vary with platform.
+///
+/// # GPU images on other threads
+///
+/// While the [`crate::gpu::DirectContext`] of a Ganesh-backed [`Image`] is in use, drop the
+/// [`Image`], and everything that holds a clone of it, such as a [`Picture`], only on the thread of
+/// that context. [`Self::texture_size()`], [`Self::reinterpret_color_space()`], and the
+/// `async_rescale_and_read_pixels` functions need that thread, too. Skia does not synchronize them
+/// with the context, so another thread causes a data race. This is a known gap in the safety of this
+/// type, because the compiler can't tell a Ganesh-backed [`Image`] from one that is thread-safe.
 pub type Image = RCHandle<SkImage>;
 unsafe_send_sync!(Image);
 require_base_type!(SkImage, sb::SkRefCnt);
@@ -370,6 +370,8 @@ impl NativeBase<SkRefCntBase> for SkImage {}
 impl NativeRefCountedBase for SkImage {
     type Base = SkRefCntBase;
 }
+
+unsafe impl NativeSendWhenUnique for SkImage {}
 
 impl fmt::Debug for Image {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -768,18 +770,12 @@ impl Image {
         })
     }
 
-    /// Copies [`Image`] pixel address, row bytes, and [`ImageInfo`] to pixmap, if address
-    /// is available, and returns `true`. If pixel address is not available, return
-    /// `false` and leave pixmap unchanged.
-    ///
-    /// - `pixmap`   storage for pixel state if pixels are readable; otherwise, ignored
-    ///
-    /// Returns: `true` if [`Image`] has direct access to pixels
+    /// Returns the pixels of [`Image`] for reading, or `None` if the pixel address is not
+    /// available, as for a GPU image.
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Image_peekPixels>
-    pub fn peek_pixels(&self) -> Option<Pixmap> {
-        let mut pixmap = Pixmap::default();
-        unsafe { self.native().peekPixels(pixmap.native_mut()) }.then_some(pixmap)
+    pub fn peek_pixels(&self) -> Option<PixmapRef<'_>> {
+        PixmapRef::try_construct(|pixmap| unsafe { self.native().peekPixels(pixmap) })
     }
 
     /// Returns `true` if the contents of [`Image`] was created on or uploaded to GPU memory,
@@ -812,14 +808,7 @@ impl Image {
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Image_isValid>
     pub fn is_valid(&self, recorder: Option<&mut dyn Recorder>) -> bool {
-        unsafe {
-            sb::C_SkImage_isValid(
-                self.native(),
-                recorder
-                    .map(|r| r.as_recorder_ref())
-                    .native_ptr_or_null_mut(),
-            )
-        }
+        unsafe { sb::C_SkImage_isValid(self.native(), native_recorder_or_null(recorder)) }
     }
 
     /// Create a new image by copying this image and scaling to fit the [`ImageInfo`]'s dimensions
@@ -876,7 +865,7 @@ impl Image {
     ///
     /// Returns: `true` if pixels are copied to `dst_pixels`
     #[cfg(feature = "ganesh")]
-    pub fn read_pixels_with_context<'a, P>(
+    pub fn read_pixels_with_context<'a, P: Pixel>(
         &self,
         context: impl Into<Option<&'a mut gpu::DirectContext>>,
         dst_info: &ImageInfo,
@@ -942,7 +931,7 @@ impl Image {
     pub fn read_pixels_to_pixmap_with_context<'a>(
         &self,
         context: impl Into<Option<&'a mut gpu::DirectContext>>,
-        dst: &Pixmap,
+        dst: &mut Pixmap,
         src: impl Into<IPoint>,
         caching_hint: CachingHint,
     ) -> bool {
@@ -961,7 +950,7 @@ impl Image {
 
     // _not_ deprecated, because we support separate functions in `ganesh` feature builds.
     /// See [`Self::read_pixels_with_context()`]
-    pub fn read_pixels<P>(
+    pub fn read_pixels<P: Pixel>(
         &self,
         dst_info: &ImageInfo,
         pixels: &mut [P],
@@ -1172,10 +1161,14 @@ impl Image {
     #[must_use]
     pub fn scale_pixels(
         &self,
-        dst: &Pixmap,
+        dst: &mut Pixmap,
         sampling: impl Into<SamplingOptions>,
         caching_hint: impl Into<Option<CachingHint>>,
     ) -> bool {
+        // An empty `Pixmap` has no memory to write to.
+        if dst.addr().is_null() {
+            return false;
+        }
         unsafe {
             self.native().scalePixels(
                 dst.native(),
@@ -1268,9 +1261,7 @@ impl Image {
         Image::from_ptr(unsafe {
             sb::C_SkImage_makeSubset(
                 self.native(),
-                recorder
-                    .map(|r| r.as_recorder_ref())
-                    .native_ptr_or_null_mut(),
+                native_recorder_or_null(recorder),
                 subset.as_ref().native(),
                 required_properties.native(),
             )
@@ -1481,9 +1472,7 @@ impl Image {
         Image::from_ptr(unsafe {
             sb::C_SkImage_makeColorSpace(
                 self.native(),
-                recorder
-                    .map(|r| r.as_recorder_ref())
-                    .native_ptr_or_null_mut(),
+                native_recorder_or_null(recorder),
                 color_space.into().into_ptr_or_null(),
                 required_properties.native(),
             )

@@ -211,6 +211,28 @@ test-macos:
     cargo test -p skia-safe --features "all-macos,ureq" --tests
     cargo build -p skia-safe --features "all-macos,ureq" --examples
 
+# A test for a use after free or an access out of bounds can pass by luck, because the freed or foreign
+# memory often still holds plausible values. Valgrind reports the access itself. Reports about
+# uninitialized values are off, because Skia's vectorized code reads them on purpose.
+# Run the memory safety tests under Valgrind. This needs x86-64 Linux.
+test-valgrind:
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="valgrind --error-exitcode=1 --undef-value-errors=no" \
+    cargo test --target x86_64-unknown-linux-gnu -p skia-safe --features "ganesh,gl,svg,textlayout" \
+        --test memory_safety --test pixel_views
+
+# ThreadSanitizer reports only races between instrumented code, so this builds Skia, the C++ part of
+# the bindings, and Rust's standard library from source. The toolchain needs the component `rust-src`.
+# Skia's own argument `sanitize` does not fit, because on Linux it selects libc++, and the bindings link
+# libstdc++. The largest history makes ThreadSanitizer remember more memory accesses per thread.
+# Run the thread safety tests with ThreadSanitizer.
+test-tsan toolchain="nightly":
+    SKIA_GN_ARGS='extra_cflags_c=["-fsanitize=thread"] extra_cflags_cc=["-fsanitize=thread"]' \
+    CXXFLAGS="-fsanitize=thread" \
+    RUSTFLAGS="-Zsanitizer=thread" \
+    TSAN_OPTIONS="halt_on_error=1 history_size=7" \
+    cargo +{{ toolchain }} test -Z build-std --target "$(rustc -vV | sed -n 's/^host: //p')" \
+        --target-dir target/tsan -p skia-safe --no-default-features --test thread_safety
+
 # The build finds the WASI SDK at `WASI_SDK_PATH`, or else at `/opt/wasi-sdk`.
 # Build `wasm-wgpu-example` with the feature `full`, in release or debug, into its `web/pkg`.
 wasm-example profile="release":

@@ -260,11 +260,14 @@ impl NativeRefCountedBase for SkTypeface {
 assumption with `require_base_type!`, and `require_type_equality!` when a
 `*_INHERITED` alias must name the expected base.
 
-`clone()` copies the pointer and increases the count; `drop()` decreases it. To move
-an `RCHandle` value across threads safely, use `Sendable`/`ConditionallySend`, which
-checks that the count is 1. This applies to types implementing `NativeRefCountedBase`;
-types with a custom counter (like `Data`) are marked `Send`/`Sync` directly with
-`unsafe_send_sync!` instead.
+`clone()` copies the pointer and increases the count; `drop()` decreases it. A count of 1
+does not make a handle safe to send, because its object can share other objects with the
+sending thread. `Sendable`/`ConditionallySend` is therefore limited to native types marked
+with `unsafe impl NativeSendWhenUnique`. Add the marker only if every object reachable from
+an instance is thread-safe or reachable only through that instance, and the instance does not
+depend on the thread that created it. `Surface` implements `ConditionallySend` itself, because
+only raster surfaces can be sent. Types with a custom counter (like `Data`) are marked
+`Send`/`Sync` directly with `unsafe_send_sync!` instead.
 
 ### `RefHandle<T>` — heap object
 

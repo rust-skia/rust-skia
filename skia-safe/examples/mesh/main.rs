@@ -104,14 +104,17 @@ fn main() {
         .make_current(&gl_surface)
         .expect("Could not make GL context current");
 
-    let interface = gpu::gl::Interface::new_load_with(|name| {
-        if name == "eglGetCurrentDisplay" {
-            return std::ptr::null();
-        }
-        gl_config
-            .display()
-            .get_proc_address(CString::new(name).unwrap().as_c_str())
-    })
+    // Skia calls these addresses unchecked, so they must come from the current OpenGL context.
+    let interface = unsafe {
+        gpu::gl::Interface::new_load_with(|name| {
+            if name == "eglGetCurrentDisplay" {
+                return std::ptr::null();
+            }
+            gl_config
+                .display()
+                .get_proc_address(CString::new(name).unwrap().as_c_str())
+        })
+    }
     .expect("Could not create interface");
     let mut gr_context =
         gpu::direct_contexts::make_gl(interface, None).expect("Could not create direct context");
@@ -434,7 +437,9 @@ fn main() {
 
     let mut bitmap = Bitmap::new();
     bitmap.alloc_n32_pixels(SIZE, false);
-    assert!(surface.read_pixels_to_bitmap(&bitmap, (0, 0)));
+    surface
+        .read_pixels_to_bitmap(&mut bitmap, (0, 0))
+        .expect("read the pixels back");
 
     let expect = |what: &str, (x, y): (f32, f32), (r, g, b): (u8, u8, u8)| {
         let color = bitmap.get_color((x as i32, y as i32));

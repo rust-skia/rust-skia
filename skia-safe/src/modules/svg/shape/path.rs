@@ -1,15 +1,13 @@
 use crate::{
     impl_default_make,
     prelude::*,
-    svg::{DebugAttributes, NodeSubtype},
+    svg::{DebugAttributes, node_subtype},
 };
 use skia_bindings as sb;
 
 pub type Path = RCHandle<sb::SkSVGPath>;
 
-impl NodeSubtype for sb::SkSVGPath {
-    type Base = sb::SkSVGShape;
-}
+node_subtype!(sb::SkSVGPath => sb::SkSVGShape);
 
 impl_default_make!(Path, sb::C_SkSVGPath_Make);
 
@@ -24,7 +22,7 @@ impl DebugAttributes for Path {
 impl Path {
     skia_svg_macros::attrs! {
         SkSVGPath => {
-            path: crate::Path [get(value) => crate::Path::from_native_ref(value), set(value) => value.into_native()]
+            path: crate::Path [get(value) => crate::Path::from_native_ref(value), set(value) => value.native()]
         }
     }
 }

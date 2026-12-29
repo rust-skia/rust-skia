@@ -1,9 +1,6 @@
-use std::{
-    ffi::{self, CStr},
-    fmt, io,
-    marker::PhantomData,
-    mem, ptr, result,
-};
+use std::ffi::{self, CStr};
+use std::marker::PhantomData;
+use std::{fmt, io, ptr, result};
 
 use skia_bindings::{self as sb, SkCodec, SkCodec_FrameInfo, SkCodec_Options};
 
@@ -31,9 +28,7 @@ use crate::{
 pub use sb::SkCodec_Result as Result;
 variant_name!(Result::IncompleteInput);
 
-// TODO: implement Display
-
-/// Readable string representing the error code.
+/// Readable string representing the error code. [`Result`] implements [`fmt::Display`], too.
 pub fn result_to_string(result: Result) -> &'static str {
     unsafe { CStr::from_ptr(skia_bindings::SkCodec_ResultToString(result)) }
         .to_str()
@@ -72,7 +67,7 @@ pub struct Options {
     /// the client already controls which rows to get and which rows to skip. During scanline
     /// decodes, we will require that the subset top be zero and the subset height be equal to the
     /// full height. We will, however, use the values of subset left and subset width to decode
-    /// partial scanlines on calls to [`Codec::get_scanlines()`].
+    /// partial scanlines on calls to [`ScanlineDecode::get_scanlines()`].
     pub subset: Option<IRect>,
     /// The frame to decode.
     ///
@@ -163,15 +158,20 @@ impl Default for FrameInfo {
 ///
 /// Variants:
 /// - [`ScanlineOrder::TopDown`]: By far the most common, this indicates that the image can be decoded reliably using the scanline decoder, and that rows will be output in the logical order.
-/// - [`ScanlineOrder::BottomUp`]: This indicates that the scanline decoder reliably outputs rows, but they will be returned in reverse order. If the scanline format is `BottomUp`, the [`Codec::next_scanline()`] API can be used to determine the actual y-coordinate of the next output row, but the client is not forced to take advantage of this, given that it's not too tough to keep track independently.
+/// - [`ScanlineOrder::BottomUp`]: This indicates that the scanline decoder reliably outputs rows, but
+///   they will be returned in reverse order. If the scanline format is `BottomUp`, the
+///   [`ScanlineDecode::next_scanline()`] API can be used to determine the actual y-coordinate of the
+///   next output row, but the client is not forced to take advantage of this, given that it's not too
+///   tough to keep track independently.
 ///
 ///   For full image decodes, it is safe to get all of the scanlines at once, since the decoder will
 ///   handle inverting the rows as it decodes.
 ///
 ///   For subset decodes and sampling, it is simplest to get and skip scanlines one at a time, using
-///   the [`Codec::next_scanline()`] API. It is possible to ask for larger chunks at a time, but this
-///   should be used with caution. As with full image decodes, the decoder will handle inverting the
-///   requested rows, but rows will still be delivered starting from the bottom of the image.
+///   the [`ScanlineDecode::next_scanline()`] API. It is possible to ask for larger chunks at a time,
+///   but this should be used with caution. As with full image decodes, the decoder will handle
+///   inverting the requested rows, but rows will still be delivered starting from the bottom of the
+///   image.
 ///
 ///   Upside down bmps are an example.
 pub use sb::SkCodec_SkScanlineOrder as ScanlineOrder;
@@ -207,8 +207,6 @@ impl fmt::Debug for Codec<'_> {
             .field("bounds", &self.bounds())
             .field("origin", &self.origin())
             .field("encoded_format", &self.encoded_format())
-            .field("scanline_order", &self.scanline_order())
-            .field("next_scanline", &self.next_scanline())
             .finish()
     }
 }
@@ -381,7 +379,7 @@ impl Codec<'_> {
     ) -> Result {
         assert_eq!(pixels.len(), info.compute_byte_size(row_bytes));
         unsafe {
-            let native_options = options.map(|options| Self::native_options(options));
+            let native_options = options.map(Self::native_options);
             sb::SkCodec_getPixels(
                 self.native_ptr(),
                 info.native(),
@@ -417,14 +415,13 @@ impl Codec<'_> {
     }
 
     /// Decode into the given [`Pixmap`]. See [`Codec::get_pixels_with_options()`] for details.
-    #[allow(clippy::missing_safety_doc)]
-    pub unsafe fn get_pixels_to_pixmap(
+    pub fn get_pixels_to_pixmap(
         &mut self,
-        pixmap: &Pixmap,
+        pixmap: &mut Pixmap,
         options: Option<&Options>,
     ) -> Result {
+        let native_options = options.map(Self::native_options);
         unsafe {
-            let native_options = options.map(|options| Self::native_options(options));
             sb::SkCodec_getPixels(
                 self.native_ptr(),
                 pixmap.info().native(),
@@ -435,7 +432,10 @@ impl Codec<'_> {
         }
     }
 
-    unsafe fn native_options(options: &Options) -> SkCodec_Options {
+    /// Converts `options` for Skia.
+    ///
+    /// The returned value points to the subset in `options`. Skia reads it until the decode ends.
+    fn native_options(options: &Options) -> SkCodec_Options {
         SkCodec_Options {
             fZeroInitialized: options.zero_initialized,
             fSubset: options.subset.native().as_ptr_or_null(),
@@ -456,9 +456,7 @@ impl Codec<'_> {
         options: impl Into<Option<&'a Options>>,
     ) -> std::result::Result<Image, Result> {
         let info = info.into().unwrap_or_else(|| self.info());
-        let options = options
-            .into()
-            .map(|options| unsafe { Self::native_options(options) });
+        let options = options.into().map(Self::native_options);
         let mut result = Result::InternalError;
         Image::from_ptr(unsafe {
             sb::C_SkCodec_getImage(
@@ -495,8 +493,16 @@ impl Codec<'_> {
     /// [`Codec::query_yuva_info()`].
     ///
     /// - `pixmaps` Contains preallocated pixmaps configured according to a successful call to
-    ///   [`Codec::query_yuva_info()`].
-    pub fn get_yuva_planes(&mut self, pixmaps: &YUVAPixmaps) -> Result {
+    ///   [`Codec::query_yuva_info()`]. Returns [`Result::InvalidParameters`] if they don't match it,
+    ///   or if they share their memory, for example with the [`Data`] they were created from.
+    pub fn get_yuva_planes(&mut self, pixmaps: &mut YUVAPixmaps) -> Result {
+        // Skia would write past the end of planes that are too small.
+        let fits = self
+            .query_yuva_info(&SupportedDataTypes::all())
+            .is_some_and(|info| pixmaps.can_hold(&info));
+        if !fits || !pixmaps.owns_pixels() {
+            return Result::InvalidParameters;
+        }
         unsafe { sb::SkCodec_getYUVAPlanes(self.native_ptr(), pixmaps.native()) }
     }
 
@@ -514,68 +520,39 @@ impl Codec<'_> {
     /// - `options` Contains decoding options, including if memory is zero initialized and whether to
     ///   decode a subset.
     ///
-    /// Returns an enum representing success or reason for failure.
-    pub fn start_incremental_decode<'a>(
-        &mut self,
+    /// Returns the decode that writes to `dst`, or the reason for failure.
+    pub fn start_incremental_decode<'decode>(
+        &'decode mut self,
         dst_info: &ImageInfo,
-        dst: &mut [u8],
+        dst: &'decode mut [u8],
         row_bytes: usize,
-        options: impl Into<Option<&'a Options>>,
-    ) -> Result {
+        options: impl Into<Option<&'decode Options>>,
+    ) -> result::Result<IncrementalDecode<'decode>, Result> {
         if !dst_info.valid_pixels(row_bytes, dst) {
-            return Result::InvalidParameters;
+            return Err(Result::InvalidParameters);
         }
-        let options = options
-            .into()
-            .map(|options| unsafe { Self::native_options(options) });
-        unsafe {
+        let options = options.into().map(Self::native_options);
+        let dst = ptr::NonNull::from(dst);
+        let result = unsafe {
             sb::SkCodec_startIncrementalDecode(
                 self.native_ptr(),
                 dst_info.native(),
-                dst.as_mut_ptr() as _,
+                dst.cast().as_ptr(),
                 row_bytes,
                 options.as_ptr_or_null(),
             )
+        };
+        if result != Result::Success {
+            return Err(result);
         }
-    }
-
-    /// Start/continue the incremental decode.
-    ///
-    /// Not valid to call before a call to [`Codec::start_incremental_decode()`] returns
-    /// [`Result::Success`].
-    ///
-    /// If [`Result::IncompleteInput`] is returned, may be called again after more data has been
-    /// provided to the source stream.
-    ///
-    /// Unlike [`Codec::get_pixels_with_options`] and [`Codec::get_scanlines()`], this does not do
-    /// any filling. This is left up to the caller, since they may be skipping lines or continuing
-    /// the decode later. In the latter case, they may choose to initialize all lines first, or only
-    /// initialize the remaining lines after the first call.
-    ///
-    /// The returned value is the total number of lines initialized, and is only `Some` if this
-    /// method returns [`Result::IncompleteInput`]. Otherwise the implementation may not set it. Note
-    /// that some implementations may have initialized this many rows, but not necessarily finished
-    /// those rows (e.g. interlaced PNG). This may be useful for determining what rows the client
-    /// needs to initialize.
-    ///
-    /// Returns [`Result::Success`] if all lines requested in [`Codec::start_incremental_decode()`]
-    /// have been completely decoded. [`Result::IncompleteInput`] otherwise.
-    pub fn incremental_decode(&mut self) -> (Result, Option<usize>) {
-        let mut rows_decoded = Default::default();
-        let r = unsafe { sb::C_SkCodec_incrementalDecode(self.native_ptr(), &mut rows_decoded) };
-        if r == Result::IncompleteInput {
-            (r, Some(rows_decoded.try_into().unwrap()))
-        } else {
-            (r, None)
-        }
+        Ok(IncrementalDecode {
+            codec: self.native_ptr(),
+            dst,
+            pd: PhantomData,
+        })
     }
 
     /// Prepare for a scanline decode with the specified options.
-    ///
-    /// After this call, this class will be ready to decode the first scanline.
-    ///
-    /// This must be called in order to call [`Codec::get_scanlines()`] or
-    /// [`Codec::skip_scanlines()`].
     ///
     /// This may require rewinding the stream.
     ///
@@ -585,89 +562,32 @@ impl Codec<'_> {
     ///   [`Codec::info()`], this implies a scale.
     /// - `options` Contains decoding options, including if memory is zero initialized.
     ///
-    /// Returns an enum representing success or reason for failure.
-    pub fn start_scanline_decode<'a>(
-        &mut self,
+    /// Returns the decode, which is ready to decode the first scanline, or the reason for failure.
+    pub fn start_scanline_decode<'decode>(
+        &'decode mut self,
         dst_info: &ImageInfo,
-        options: impl Into<Option<&'a Options>>,
-    ) -> Result {
-        let options = options
-            .into()
-            .map(|options| unsafe { Self::native_options(options) });
-        unsafe {
+        options: impl Into<Option<&'decode Options>>,
+    ) -> result::Result<ScanlineDecode<'decode>, Result> {
+        let options = options.into();
+        let native_options = options.map(Self::native_options);
+        let result = unsafe {
             sb::SkCodec_startScanlineDecode(
                 self.native_ptr(),
                 dst_info.native(),
-                options.as_ptr_or_null(),
+                native_options.as_ptr_or_null(),
             )
+        };
+        if result != Result::Success {
+            return Err(result);
         }
-    }
-
-    /// Write the next `count_lines` scanlines into `dst`.
-    ///
-    /// Not valid to call before calling [`Codec::start_scanline_decode()`].
-    ///
-    /// - `dst` Must be large enough to hold `count_lines` scanlines of size `row_bytes`.
-    /// - `count_lines` Number of lines to write.
-    /// - `row_bytes` Number of bytes per row. Must be large enough to hold a scanline based on the
-    ///   [`ImageInfo`] used to create this object.
-    ///
-    /// Returns the number of lines successfully decoded. If this value is less than `count_lines`,
-    /// this will fill the remaining lines with a default value.
-    pub fn get_scanlines(&mut self, dst: &mut [u8], count_lines: usize, row_bytes: usize) -> usize {
-        assert!(mem::size_of_val(dst) >= count_lines * row_bytes);
-        unsafe {
-            sb::SkCodec_getScanlines(
-                self.native_ptr(),
-                dst.as_mut_ptr() as _,
-                count_lines.try_into().unwrap(),
-                row_bytes,
-            )
-        }
-        .try_into()
-        .unwrap()
-    }
-
-    /// Skip `count_lines` scanlines.
-    ///
-    /// Not valid to call before calling [`Codec::start_scanline_decode()`].
-    ///
-    /// The default version just calls `onGetScanlines` and discards the dst. NOTE: If skipped lines
-    /// are the only lines with alpha, this default will make `reallyHasAlpha` return `true`, when it
-    /// could have returned `false`.
-    ///
-    /// Returns `true` if the scanlines were successfully skipped, `false` on failure. Possible
-    /// reasons for failure include: an incomplete input image stream; calling this function before
-    /// calling [`Codec::start_scanline_decode()`]; if `count_lines` is so large that it moves the
-    /// current scanline past the end of the image.
-    pub fn skip_scanlines(&mut self, count_lines: usize) -> bool {
-        unsafe { sb::SkCodec_skipScanlines(self.native_ptr(), count_lines.try_into().unwrap()) }
-    }
-
-    /// An enum representing the order in which scanlines will be returned by the scanline decoder.
-    ///
-    /// This is undefined before [`Codec::start_scanline_decode()`] is called.
-    pub fn scanline_order(&self) -> ScanlineOrder {
-        unsafe { sb::C_SkCodec_getScanlineOrder(self.native()) }
-    }
-
-    /// Returns the y-coordinate of the next row to be returned by the scanline decoder.
-    ///
-    /// This will equal the current scanline, except in the case of strangely encoded image types
-    /// (bottom-up bmps).
-    ///
-    /// Results are undefined when not in scanline decoding mode.
-    pub fn next_scanline(&self) -> i32 {
-        unsafe { sb::C_SkCodec_nextScanline(self.native()) }
-    }
-
-    /// Returns the output y-coordinate of the row that corresponds to an input y-coordinate. The
-    /// input y-coordinate represents where the scanline is located in the encoded data.
-    ///
-    /// This will equal `input_scanline`, except in the case of strangely encoded image types
-    /// (bottom-up bmps, interlaced gifs).
-    pub fn outbound_scanline(&self, input_scanline: i32) -> i32 {
-        unsafe { self.native().outputScanline(input_scanline) }
+        let width = options
+            .and_then(|options| options.subset)
+            .map_or(dst_info.width(), |subset| subset.width());
+        Ok(ScanlineDecode {
+            codec: self.native_ptr(),
+            scanline_bytes: dst_info.with_dimensions((width, 1)).min_row_bytes(),
+            pd: PhantomData,
+        })
     }
 
     /// Return the number of frames in the image.
@@ -777,6 +697,137 @@ impl Codec<'_> {
     }
 }
 
+/// An incremental decode in progress.
+///
+/// The native codec keeps the addresses of the destination and of the subset in the [`Options`]
+/// between the calls, so this borrows both until the decode ends.
+///
+/// Returned by [`Codec::start_incremental_decode()`].
+#[derive(Debug)]
+pub struct IncrementalDecode<'decode> {
+    codec: *mut SkCodec,
+    // A pointer, because the codec writes to the same memory in `decode()`.
+    dst: ptr::NonNull<[u8]>,
+    pd: PhantomData<(&'decode mut SkCodec, &'decode mut [u8], &'decode Options)>,
+}
+
+impl IncrementalDecode<'_> {
+    /// Start/continue the incremental decode.
+    ///
+    /// If [`Result::IncompleteInput`] is returned, may be called again after more data has been
+    /// provided to the source stream.
+    ///
+    /// Unlike [`Codec::get_pixels_with_options`] and [`ScanlineDecode::get_scanlines()`], this does not do
+    /// any filling. This is left up to the caller, since they may be skipping lines or continuing
+    /// the decode later. In the latter case, they may choose to initialize all lines first, or only
+    /// initialize the remaining lines after the first call.
+    ///
+    /// The returned value is the total number of lines initialized, and is only `Some` if this
+    /// method returns [`Result::IncompleteInput`]. Otherwise the implementation may not set it. Note
+    /// that some implementations may have initialized this many rows, but not necessarily finished
+    /// those rows (e.g. interlaced PNG). This may be useful for determining what rows the client
+    /// needs to initialize.
+    ///
+    /// Returns [`Result::Success`] if all lines requested in [`Codec::start_incremental_decode()`]
+    /// have been completely decoded. [`Result::IncompleteInput`] otherwise.
+    pub fn decode(&mut self) -> (Result, Option<usize>) {
+        let mut rows_decoded = Default::default();
+        let r = unsafe { sb::C_SkCodec_incrementalDecode(self.codec, &mut rows_decoded) };
+        if r == Result::IncompleteInput {
+            (r, Some(rows_decoded.try_into().unwrap()))
+        } else {
+            (r, None)
+        }
+    }
+
+    /// Returns the destination, to show the lines that are decoded so far.
+    pub fn dst(&self) -> &[u8] {
+        unsafe { self.dst.as_ref() }
+    }
+
+    /// Returns the destination, to initialize the lines that are not decoded yet.
+    pub fn dst_mut(&mut self) -> &mut [u8] {
+        unsafe { self.dst.as_mut() }
+    }
+}
+
+/// A scanline decode in progress.
+///
+/// The native codec keeps the address of the subset in the [`Options`] between the calls, so this
+/// borrows the [`Options`] until the decode ends.
+///
+/// Returned by [`Codec::start_scanline_decode()`].
+#[derive(Debug)]
+pub struct ScanlineDecode<'decode> {
+    codec: *mut SkCodec,
+    /// The size in bytes of the pixels that Skia writes for one scanline.
+    scanline_bytes: usize,
+    pd: PhantomData<(&'decode mut SkCodec, &'decode Options)>,
+}
+
+impl ScanlineDecode<'_> {
+    /// Write the next `count_lines` scanlines into `dst`.
+    ///
+    /// - `dst` Must be large enough to hold `count_lines` scanlines of size `row_bytes`.
+    /// - `count_lines` Number of lines to write.
+    /// - `row_bytes` Number of bytes per row. Must be large enough to hold a scanline based on the
+    ///   [`ImageInfo`] and the subset that the decode was started with.
+    ///
+    /// Returns the number of lines successfully decoded. If this value is less than `count_lines`,
+    /// this will fill the remaining lines with a default value.
+    ///
+    /// Panics if `dst` or `row_bytes` is too small.
+    pub fn get_scanlines(&mut self, dst: &mut [u8], count_lines: usize, row_bytes: usize) -> usize {
+        assert!(row_bytes >= self.scanline_bytes);
+        assert!(dst.len() >= count_lines.checked_mul(row_bytes).unwrap());
+        unsafe {
+            sb::SkCodec_getScanlines(
+                self.codec,
+                dst.as_mut_ptr() as _,
+                count_lines.try_into().unwrap(),
+                row_bytes,
+            )
+        }
+        .try_into()
+        .unwrap()
+    }
+
+    /// Skip `count_lines` scanlines.
+    ///
+    /// The default version just calls `onGetScanlines` and discards the dst. NOTE: If skipped lines
+    /// are the only lines with alpha, this default will make `reallyHasAlpha` return `true`, when it
+    /// could have returned `false`.
+    ///
+    /// Returns `true` if the scanlines were successfully skipped, `false` on failure. Possible
+    /// reasons for failure include: an incomplete input image stream; if `count_lines` is so large
+    /// that it moves the current scanline past the end of the image.
+    pub fn skip_scanlines(&mut self, count_lines: usize) -> bool {
+        unsafe { sb::SkCodec_skipScanlines(self.codec, count_lines.try_into().unwrap()) }
+    }
+
+    /// An enum representing the order in which scanlines will be returned by the scanline decoder.
+    pub fn scanline_order(&self) -> ScanlineOrder {
+        unsafe { sb::C_SkCodec_getScanlineOrder(self.codec) }
+    }
+
+    /// Returns the y-coordinate of the next row to be returned by the scanline decoder.
+    ///
+    /// This will equal the current scanline, except in the case of strangely encoded image types
+    /// (bottom-up bmps).
+    pub fn next_scanline(&self) -> i32 {
+        unsafe { sb::C_SkCodec_nextScanline(self.codec) }
+    }
+
+    /// Returns the output y-coordinate of the row that corresponds to an input y-coordinate. The
+    /// input y-coordinate represents where the scanline is located in the encoded data.
+    ///
+    /// This will equal `input_scanline`, except in the case of strangely encoded image types
+    /// (bottom-up bmps, interlaced gifs).
+    pub fn outbound_scanline(&self, input_scanline: i32) -> i32 {
+        unsafe { (*self.codec).outputScanline(input_scanline) }
+    }
+}
+
 pub mod codecs {
     //! The registry of decoder implementations for the image formats that Skia supports natively.
     //!
@@ -787,7 +838,7 @@ pub mod codecs {
 
     use skia_bindings::{self as sb, SkCodecs_Decoder};
 
-    use super::Result;
+    use super::{Result, SelectionPolicy};
     use crate::{AlphaType, Codec, Image, interop::RustStream, prelude::*};
 
     /// A decoder implementation for a specific image format that can be passed to
@@ -859,10 +910,10 @@ pub mod codecs {
 
     // TODO: wrap Register()
 
-    /// Return an image using the encoded data, but attempts to defer decoding until the image is
-    /// actually used/drawn. This deferral allows the system to cache the result, either on the CPU
-    /// or on the GPU, depending on where the image is drawn. If memory is low, the cache may be
-    /// purged, causing the next draw of the image to have to re-decode.
+    /// Return an image using the encoded data of the stream, but attempts to defer decoding until
+    /// the image is actually used/drawn. This deferral allows the system to cache the result,
+    /// either on the CPU or on the GPU, depending on where the image is drawn. If memory is low,
+    /// the cache may be purged, causing the next draw of the image to have to re-decode.
     ///
     /// If `alpha_type` is `None`, the image's alpha type will be chosen automatically based on the
     /// image format. Transparent images will default to `[`AlphaType::Premul`]`. If `alpha_type`
@@ -870,16 +921,20 @@ pub mod codecs {
     /// Forcing opaque (passing `[`AlphaType::Opaque`]`) is not allowed, and will return `None`.
     ///
     /// If the encoded format is not supported, `None` is returned.
-    pub fn deferred_image(
-        codec: Codec<'_>,
+    ///
+    /// For encoded data in memory, use [`crate::images::deferred_from_encoded_data()`].
+    // `'static` and `Send`, because the image and its clones read from the stream for as long as they
+    // live, and on any thread that draws them.
+    pub fn deferred_image<T: io::Read + io::Seek + Send>(
+        stream: &'static mut T,
+        decoders: &[Decoder],
+        selection_policy: impl Into<Option<SelectionPolicy>>,
         alpha_type: impl Into<Option<AlphaType>>,
-    ) -> Option<Borrows<'_, Image>> {
+    ) -> Option<Image> {
+        let codec = Codec::from_stream(stream, decoders, selection_policy).ok()?;
         let alpha_type: Option<AlphaType> = alpha_type.into();
-        // Even though codec is getting consumed / moved here, we need to preserve the borrow of the
-        // input stream.
         Image::from_ptr(unsafe {
             sb::C_SkCodecs_DeferredImage(codec.inner.into_ptr(), alpha_type.as_ptr_or_null())
         })
-        .map(|h| unsafe { Borrows::unchecked_new(h) })
     }
 }
