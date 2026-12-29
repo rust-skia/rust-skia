@@ -2,7 +2,7 @@
 //! [`crate::Canvas`] draws into.
 
 use std::marker::PhantomData;
-use std::{fmt, ptr};
+use std::{error, fmt, ptr};
 
 use skia_bindings::{self as sb, SkRefCntBase, SkSurface};
 
@@ -563,8 +563,10 @@ impl Surface {
     /// Use [`Self::peek_pixels_mut()`] to write to the pixels.
     ///
     /// Example (C++): <https://fiddle.skia.org/c/@Surface_peekPixels>
-    pub fn peek_pixels(&mut self) -> Option<PixmapView<'_>> {
-        self.canvas().peek_pixels()
+    // `&self`, so that one expression can compare the pixels of two views. The count of the open
+    // views in the canvas prevents changes through a clone.
+    pub fn peek_pixels(&self) -> Option<PixmapView<'_>> {
+        unsafe { Canvas::borrow_from_native((*self.native_mut_force()).getCanvas()) }.peek_pixels()
     }
 
     /// Returns the pixels of [`Surface`] for reading and writing. This is a rust-skia specific
@@ -572,26 +574,25 @@ impl Surface {
     ///
     /// Copies the pixels first if a snapshot shares them, so that the snapshot does not change.
     ///
-    /// Returns `None` if the pixel address is not available, or if [`Canvas::save_layer()`] is
-    /// active.
+    /// # Errors
     ///
-    /// Also returns `None` if a clone of this [`Surface`] exists, because the clone could draw into
-    /// the pixels while the returned [`Pixmap`] borrows them.
-    pub fn peek_pixels_mut(&mut self) -> Option<Pixmap<'_>> {
+    /// Returns [`SurfaceNotWritable`] with the reason why the pixels can't be written.
+    pub fn peek_pixels_mut(&mut self) -> Result<Pixmap<'_>, SurfaceNotWritable> {
         if !unsafe { NativeRefCounted::unique(self.native()) } {
-            return None;
+            return Err(SurfaceNotWritable::Cloned);
         }
+        let no_pixels = SurfaceNotWritable::NoPixels;
         let canvas = self.canvas();
         // Writing must not change earlier snapshots. `accessTopLayerPixels()` separates them from
         // the surface, which moves its pixels, so the address is read afterwards.
-        canvas.access_top_layer_pixels()?;
-        let base_addr = canvas.peek_pixels()?.addr();
-        let mut top_layer = canvas.access_top_layer_pixels()?;
+        canvas.access_top_layer_pixels().ok_or(no_pixels)?;
+        let base_addr = canvas.peek_pixels().ok_or(no_pixels)?.addr();
+        let mut top_layer = canvas.access_top_layer_pixels().ok_or(no_pixels)?;
         if top_layer.pixels_mut().as_ptr().cast() != base_addr {
-            return None;
+            return Err(SurfaceNotWritable::LayerActive);
         }
         // Nothing else can draw into the borrowed pixels, because the surface has no other handle.
-        unsafe { top_layer.into_unlocked_pixmap() }
+        unsafe { top_layer.into_unlocked_pixmap() }.ok_or(no_pixels)
     }
 
     // TODO: why is self mut?
@@ -1006,12 +1007,40 @@ impl Surface {
     }
 }
 
+/// Why the pixels of a [`Surface`] can't be written directly.
+///
+/// Returned by [`Surface::peek_pixels_mut()`].
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum SurfaceNotWritable {
+    /// The pixels are not in main memory, for example because this is a GPU surface.
+    NoPixels,
+    /// A clone of the [`Surface`] exists, which could draw into the pixels.
+    Cloned,
+    /// A layer of [`Canvas::save_layer()`] is not restored yet.
+    LayerActive,
+}
+
+impl fmt::Display for SurfaceNotWritable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoPixels => "the surface has no pixels in main memory",
+            Self::Cloned => "a clone of the surface exists, drop it first",
+            Self::LayerActive => "a layer of the surface is active, restore it first",
+        })
+    }
+}
+
+impl error::Error for SurfaceNotWritable {}
+
 /// A [`Surface`] that draws into borrowed pixels.
 ///
 /// It has the methods of [`Surface`], but it can neither be cloned nor passed as a [`Surface`],
 /// because a [`Surface`] can outlive the pixels.
 ///
-/// Returned by [`surfaces::wrap_pixels()`].
+/// Write a function that draws into any surface with a [`Canvas`] parameter. To keep the pixels in a
+/// struct, store the buffer, and wrap it each time you draw.
+///
+/// Returned by [`surfaces::wrap_pixels()`] and [`surfaces::wrap_pixmap()`].
 pub struct WrappedSurface<'pixels> {
     surface: Surface,
     pd: PhantomData<&'pixels mut [u8]>,
@@ -1079,8 +1108,8 @@ forward_to_surface! {
         sampling: impl Into<SamplingOptions>,
         paint: Option<&Paint>
     );
-    fn peek_pixels(&mut Self) -> Option<PixmapView<'_>>;
-    fn peek_pixels_mut(&mut Self) -> Option<Pixmap<'_>>;
+    fn peek_pixels(&Self) -> Option<PixmapView<'_>>;
+    fn peek_pixels_mut(&mut Self) -> Result<Pixmap<'_>, SurfaceNotWritable>;
     fn read_pixels_to_pixmap(&mut Self, dst: &mut Pixmap, src: impl Into<IPoint>) -> bool;
     fn read_pixels(
         &mut Self,
@@ -1246,6 +1275,18 @@ mod tests {
     }
 
     #[test]
+    fn two_views_can_be_open_in_one_expression() {
+        fn is_symmetric(surface: &Surface) -> bool {
+            surface.peek_pixels().unwrap().get_color((0, 0))
+                == surface.peek_pixels().unwrap().get_color((1, 0))
+        }
+
+        let mut surface = surfaces::raster_n32_premul((2, 1)).unwrap();
+        surface.canvas().clear(crate::Color::RED);
+        assert!(is_symmetric(&surface));
+    }
+
+    #[test]
     fn writing_to_the_pixels_does_not_change_a_snapshot() {
         use crate::Color;
 
@@ -1264,15 +1305,21 @@ mod tests {
     #[test]
     fn pixels_of_a_surface_with_a_clone_or_a_layer_are_not_writable() {
         let mut surface = surfaces::raster_n32_premul((1, 1)).unwrap();
-        assert!(surface.peek_pixels_mut().is_some());
+        assert!(surface.peek_pixels_mut().is_ok());
 
         let clone = surface.clone();
-        assert!(surface.peek_pixels_mut().is_none());
+        assert_eq!(
+            surface.peek_pixels_mut().err(),
+            Some(SurfaceNotWritable::Cloned)
+        );
         drop(clone);
 
         surface.canvas().save_layer(&Default::default());
-        assert!(surface.peek_pixels_mut().is_none());
+        assert_eq!(
+            surface.peek_pixels_mut().err(),
+            Some(SurfaceNotWritable::LayerActive)
+        );
         surface.canvas().restore();
-        assert!(surface.peek_pixels_mut().is_some());
+        assert!(surface.peek_pixels_mut().is_ok());
     }
 }
