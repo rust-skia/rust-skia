@@ -24,9 +24,14 @@ pub mod shapers {
     // Re-exports `shapers::primitive`.
     pub use crate::shaper::shapers::*;
 
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "visionos"))]
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "tvos",
+        target_os = "visionos"
+    ))]
     pub mod ct {
-        //! CoreText-based text shaping, available on macOS, iOS, and visionOS.
+        //! CoreText-based text shaping, available on macOS, iOS, tvOS, and visionOS.
         pub use crate::shaper::core_text::*;
     }
 

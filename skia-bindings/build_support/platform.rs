@@ -22,6 +22,7 @@ pub mod ios;
 pub mod linux;
 pub mod macos;
 mod ohos;
+pub mod tvos;
 pub mod visionos;
 pub mod wasm32_unknown_unknown;
 mod windows;
@@ -184,6 +185,7 @@ fn details(target: &Target) -> &dyn PlatformDetails {
         (_, "linux", "android", _) | (_, "linux", "androideabi", _) => &android::Android,
         (_, "apple", "darwin", _) => &macos::MacOs,
         (_, "apple", "ios", _) => &ios::Ios,
+        (_, "apple", "tvos", _) => &tvos::TvOs,
         (_, "apple", "visionos", _) => &visionos::VisionOs,
         (_, _, "windows", Some("msvc")) if host.is_windows() => &windows::Msvc,
         (_, _, "windows", _) => &windows::Generic,
