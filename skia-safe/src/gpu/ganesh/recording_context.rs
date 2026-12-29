@@ -1,14 +1,12 @@
 use std::fmt;
 
-use crate::{
-    ColorType, TextureCompressionType,
-    gpu::{BackendFormat, DirectContext, Renderable},
-    prelude::*,
-    recorder::RecorderRef,
-};
+use crate::gpu::{BackendFormat, DirectContext, Renderable};
+use crate::prelude::*;
+use crate::recorder::{self, Recorder, RecorderRef, sealed};
+use crate::{ColorType, TextureCompressionType};
 
 use super::types::BackendApi;
-use skia_bindings::{self as sb, GrRecordingContext, SkRefCntBase};
+use skia_bindings::{self as sb, GrRecordingContext, SkRecorder, SkRefCntBase};
 
 pub type RecordingContext = RCHandle<GrRecordingContext>;
 
@@ -29,6 +27,18 @@ impl fmt::Debug for RecordingContext {
             .field("max_texture_size", &self.max_texture_size())
             .field("max_render_target_size", &self.max_render_target_size())
             .finish()
+    }
+}
+
+impl Recorder for RecordingContext {
+    fn ty(&self) -> recorder::Type {
+        recorder::Type::Ganesh
+    }
+}
+
+impl sealed::NativeRecorder for RecordingContext {
+    fn native_recorder(&mut self, _: sealed::Token) -> *mut SkRecorder {
+        unsafe { self.native_mut().asRecorder() }
     }
 }
 
@@ -142,9 +152,9 @@ impl RecordingContext {
     /// Returns the [`crate::Recorder`] of this context.
     ///
     /// Pass it to functions that need a recorder, such as [`crate::Image::is_valid()`]:
-    /// `image.is_valid(Some(&mut context.as_recorder()))`.
-    pub fn as_recorder(&mut self) -> RecorderRef<'_> {
-        unsafe { RecorderRef::from_ptr(self.native_mut().asRecorder()) }
+    /// `image.is_valid(Some(context.as_recorder()))`.
+    pub fn as_recorder(&mut self) -> &mut RecorderRef {
+        self
     }
 
     // TODO: Wrap Arenas (if used).

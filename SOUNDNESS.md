@@ -210,9 +210,9 @@ clone, a `Mesh`, or a `Picture` holds, too. In C++, they change it. Buffers on t
 
 ### Borrowed objects have lifetimes
 
-`RecorderRef<'a>`, `ParagraphCache<'a>`, `TextBlobIter<'a>`, `path::Iter<'a>`, and the
-`StructureElementNode<'a>` of PDF documents borrow from the object they belong to. The infos that
-`Paragraph::visit()` and `extended_visit()` pass to a closure are valid only during the call.
+`ParagraphCache<'a>`, `TextBlobIter<'a>`, `path::Iter<'a>`, and the `StructureElementNode<'a>` of PDF
+documents borrow from the object they belong to. The infos that `Paragraph::visit()` and
+`extended_visit()` pass to a closure are valid only during the call.
 
 - **Without it:** each of them could outlive its owner.
 - **Cost:** a struct that stores one needs a lifetime, and closures stored in a variable need to declare

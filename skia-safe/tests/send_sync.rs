@@ -190,8 +190,7 @@ mod core {
     assert_not_impl_any!(PixmapRef: std::ops::DerefMut);
     assert_not_impl_any!(PixmapView: std::ops::DerefMut);
 
-    assert_not_impl_any!(dyn Recorder: Send, Sync);
-    assert_not_impl_any!(RecorderRef<'static>: Send, Sync);
+    assert_not_impl_any!(RecorderRef: Send, Sync, Sized);
     assert_not_impl_any!(OwnedRecorder<'static>: Send, Sync);
 
     assert_impl_all!(Region: Send, Sync);

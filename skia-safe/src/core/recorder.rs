@@ -1,9 +1,9 @@
-//! The [`Recorder`] trait for recording drawing commands, implemented by the borrowed
-//! [`RecorderRef`] and by the [`OwnedRecorder`] that [`Context::make_recorder`] creates.
+//! The [`Recorder`] trait for recording drawing commands, implemented by the GPU contexts of Ganesh
+//! and by the [`OwnedRecorder`] that [`Context::make_recorder`] creates.
 
 use std::fmt;
 use std::marker::PhantomData;
-use std::ptr::{self, NonNull};
+use std::ptr;
 
 use crate::{Context, prelude::*};
 use skia_bindings::{self as sb, SkRecorder};
@@ -21,54 +21,11 @@ pub trait Recorder: sealed::NativeRecorder + fmt::Debug {
     // TODO: Wrap `cpuRecorder()`. Its type `skcpu::Recorder` is private since m159.
 }
 
-/// A recorder that belongs to another object, such as a GPU context, and borrows it.
+/// A recorder that belongs to another object, such as a GPU context.
 ///
 /// Pass it to functions that take a [`Recorder`], such as [`crate::Image::make_subset`].
-pub struct RecorderRef<'a> {
-    // A pointer, because safe code could swap two native recorders behind mutable references.
-    recorder: NonNull<SkRecorder>,
-    owner: PhantomData<&'a mut SkRecorder>,
-}
-
-impl fmt::Debug for RecorderRef<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Recorder")
-            .field("type", &self.ty())
-            .finish()
-    }
-}
-
-#[cfg(feature = "ganesh")]
-impl RecorderRef<'_> {
-    /// Creates a borrow of the native recorder at `recorder`.
-    ///
-    /// # Safety
-    ///
-    /// `recorder` must be null or point to a live recorder that stays valid for the lifetime of the
-    /// returned value.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `recorder` is null.
-    pub(crate) unsafe fn from_ptr(recorder: *mut SkRecorder) -> Self {
-        Self {
-            recorder: NonNull::new(recorder).expect("the owner has a recorder"),
-            owner: PhantomData,
-        }
-    }
-}
-
-impl Recorder for RecorderRef<'_> {
-    fn ty(&self) -> Type {
-        recorder_type(unsafe { self.recorder.as_ref() })
-    }
-}
-
-impl sealed::NativeRecorder for RecorderRef<'_> {
-    fn native_recorder(&mut self, _: sealed::Token) -> *mut SkRecorder {
-        self.recorder.as_ptr()
-    }
-}
+// An unsized type, because safe code could swap two native recorders behind mutable references.
+pub type RecorderRef = dyn Recorder;
 
 /// A recorder that [`Context::make_recorder`] created, deleted when this value drops.
 ///
@@ -140,7 +97,7 @@ pub(crate) fn recorder_type(recorder: &SkRecorder) -> Type {
     ty
 }
 
-mod sealed {
+pub(crate) mod sealed {
     use skia_bindings::SkRecorder;
 
     /// Gives this crate access to the native recorder and keeps other crates from implementing
