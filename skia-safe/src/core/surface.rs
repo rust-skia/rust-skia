@@ -25,7 +25,7 @@ pub mod surfaces {
 
     use super::WrappedSurface;
     use crate::prelude::*;
-    use crate::{ISize, ImageInfo, Surface, SurfaceProps};
+    use crate::{ISize, ImageInfo, Pixmap, Surface, SurfaceProps};
 
     pub use sb::SkSurfaces_BackendSurfaceAccess as BackendSurfaceAccess;
     variant_name!(BackendSurfaceAccess::Present);
@@ -132,22 +132,32 @@ pub mod surfaces {
             .into()
             .unwrap_or_else(|| image_info.min_row_bytes());
 
-        if pixels.len() < image_info.compute_byte_size(row_bytes) {
-            return None;
-        };
+        wrap_pixmap(Pixmap::new(image_info, pixels, row_bytes)?, surface_props)
+    }
 
+    /// Allocates a raster [`Surface`] that draws directly into the pixels of `pixmap`, for example
+    /// into a [`crate::Bitmap`] or a part of it. See [`wrap_pixels()`].
+    ///
+    /// - `pixmap` pixels to draw into, for example from [`crate::Bitmap::peek_pixels_mut()`]
+    /// - `surface_props` LCD striping orientation and setting for device independent fonts
+    ///
+    /// Returns `None` if a raster surface doesn't support the [`ImageInfo`] of `pixmap`.
+    // By value, because the surface needs the pixels for `'pixels`.
+    pub fn wrap_pixmap<'pixels>(
+        pixmap: Pixmap<'pixels>,
+        surface_props: Option<&SurfaceProps>,
+    ) -> Option<WrappedSurface<'pixels>> {
         Surface::from_ptr(unsafe {
             sb::C_SkSurfaces_WrapPixels(
-                image_info.native(),
-                pixels.as_mut_ptr() as _,
-                row_bytes,
+                pixmap.info().native(),
+                pixmap.writable_addr(),
+                pixmap.row_bytes(),
                 surface_props.native_ptr_or_null(),
             )
         })
         .map(WrappedSurface::new)
     }
 
-    // TODO: WrapPixels(&Pixmap)
     // TODO: WrapPixelsReleaseProc()?
 }
 
@@ -1137,6 +1147,26 @@ mod tests {
         .unwrap();
         let paint = Paint::default();
         surface.canvas().draw_circle((10, 10), 10.0, &paint);
+    }
+
+    #[test]
+    fn a_wrapped_pixmap_draws_only_into_its_part_of_a_bitmap() {
+        use crate::{Bitmap, Color};
+
+        let mut bitmap = Bitmap::new();
+        bitmap.alloc_n32_pixels((4, 4), None);
+        bitmap.erase_color(Color::RED).unwrap();
+        {
+            let mut pixels = bitmap.peek_pixels_mut().unwrap();
+            let right = pixels
+                .extract_subset_mut(IRect::from_ltrb(2, 0, 4, 4))
+                .unwrap();
+            let mut surface = surfaces::wrap_pixmap(right, None).unwrap();
+            surface.canvas().clear(Color::GREEN);
+        }
+
+        assert_eq!(bitmap.get_color((1, 3)), Color::RED);
+        assert_eq!(bitmap.get_color((2, 3)), Color::GREEN);
     }
 
     #[test]
