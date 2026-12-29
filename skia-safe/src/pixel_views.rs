@@ -33,10 +33,10 @@ const FORWARDS_TO_TARGET: i32 = i32::MIN;
 /// `canvas` must point to a live canvas.
 #[inline]
 pub unsafe fn assert_none_open(canvas: *mut SkCanvas) {
-    assert!(
-        unsafe { open_views(canvas) } == 0,
-        "canvas changed while a view of its pixels is open or a draw on it is running"
-    );
+    let views = unsafe { open_views(canvas) };
+    if views != 0 {
+        panic_view_open(views);
+    }
 }
 
 /// Panics if a writable view of the canvas's pixels is open.
@@ -48,9 +48,24 @@ pub unsafe fn assert_none_open(canvas: *mut SkCanvas) {
 /// `canvas` must point to a live canvas.
 #[inline]
 pub unsafe fn assert_readable(canvas: *mut SkCanvas) {
-    assert!(
-        unsafe { open_views(canvas) } >= 0,
-        "canvas pixels read while a writable view of them is open or a draw on it is running"
+    let views = unsafe { open_views(canvas) };
+    if views < 0 {
+        panic_view_open(views);
+    }
+}
+
+/// Panics with the name of the value that has to be dropped before the canvas can be used.
+#[cold]
+fn panic_view_open(views: i32) -> ! {
+    if views == WRITABLE_VIEW {
+        panic!(
+            "the canvas is in use: drop the `TopLayerPixels` first, or, inside of a callback that \
+             Skia runs while it draws, use another canvas"
+        );
+    }
+    panic!(
+        "the canvas can't change while a `PixmapView` of its pixels exists ({views} open): drop \
+         the view first"
     );
 }
 

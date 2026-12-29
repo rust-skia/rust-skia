@@ -902,6 +902,9 @@ impl Bitmap {
 }
 
 /// Why the pixels of a [`Bitmap`] can't be written.
+///
+/// To change pixels that are shared or immutable, copy them into a new [`Bitmap`] with
+/// [`Pixmap::read_pixels_to_pixmap()`].
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum NotWritable {
     /// The bitmap has no pixels.
@@ -917,7 +920,9 @@ impl fmt::Display for NotWritable {
         f.write_str(match self {
             Self::NoPixels => "the bitmap has no pixels",
             Self::Immutable => "the pixels of the bitmap are immutable",
-            Self::Shared => "the pixels of the bitmap are shared",
+            Self::Shared => {
+                "the pixels of the bitmap are shared: drop the other owner, or copy the pixels"
+            }
         })
     }
 }
