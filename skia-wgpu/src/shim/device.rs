@@ -8,6 +8,7 @@ use std::sync::Arc;
 use skia_bindings as sb;
 
 use super::convert::{self, CallbackString};
+use super::expand_resolve::ExpandResolve;
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 use super::future::block_on;
 use super::future::{Userdata, ready_or_report_late};
@@ -23,6 +24,8 @@ pub struct Device {
     /// The backend of the device's adapter, read once because `adapter_info` copies the adapter's
     /// names on every call.
     pub backend: wgpu::Backend,
+    /// `ExpandResolveTexture` emulation, on backends where the shim supports it.
+    pub expand_resolve: Option<Arc<ExpandResolve>>,
 }
 
 handles! {
@@ -34,10 +37,12 @@ handles! {
 impl Device {
     pub fn new(device: wgpu::Device, instance: Arc<Instance>) -> Self {
         let backend = device.adapter_info().backend;
+        let expand_resolve = ExpandResolve::new(&device, backend).map(Arc::new);
         Self {
             device,
             instance,
             backend,
+            expand_resolve,
         }
     }
 
@@ -170,7 +175,8 @@ pub unsafe extern "C" fn wgpuDeviceHasFeature(
 ) -> sb::WGPUBool {
     use sb::WGPUFeatureName as F;
     use wgpu::Features as W;
-    let device = &unsafe { Device::get(device) }.device;
+    let shim_device = unsafe { Device::get(device) };
+    let device = &shim_device.device;
     let features = device.features();
     let required = match feature {
         // `wgpu` devices are never in WebGPU's compatibility mode.
@@ -205,11 +211,15 @@ pub unsafe extern "C" fn wgpuDeviceHasFeature(
         // the CPU, so the application decides by requesting the feature for its device
         // (`FEATURES.md`).
         F::WGPUFeatureName_BufferMapExtendedUsages => W::MAPPABLE_PRIMARY_BUFFERS,
+        // The shim emulates `DawnLoadResolveTexture` (see `expand_resolve`). That keeps the MSAA
+        // contents inside the pass, so MSAA attachments can use wgpu's transient attachments.
+        F::WGPUFeatureName_DawnLoadResolveTexture | F::WGPUFeatureName_TransientAttachments => {
+            return convert::c_bool(shim_device.expand_resolve.is_some());
+        }
         // Features without a `wgpu` counterpart, and those that the shim leaves off on purpose.
         // Listing every variant makes a feature added to Dawn's header a compile error.
-        // `FEATURES.md` explains why `TransientAttachments`, `Unorm16TextureFormats`,
-        // `DawnAllowUndefinedLoadStoreOp`, and `Subgroups` stay unreported although `wgpu` has a
-        // counterpart.
+        // `FEATURES.md` explains why `Unorm16TextureFormats`, `DawnAllowUndefinedLoadStoreOp`,
+        // `DawnPartialLoadResolveTexture`, and `Subgroups` are not reported.
         // `ShaderF16` lands here on a `wgpu` version that rejects Skia's `f16` outputs.
         F::WGPUFeatureName_ShaderF16
         | F::WGPUFeatureName_TextureCompressionBCSliced3D
@@ -227,7 +237,6 @@ pub unsafe extern "C" fn wgpuDeviceHasFeature(
         | F::WGPUFeatureName_DawnNative
         | F::WGPUFeatureName_ChromiumExperimentalTimestampQueryInsidePasses
         | F::WGPUFeatureName_ImplicitDeviceSynchronization
-        | F::WGPUFeatureName_TransientAttachments
         | F::WGPUFeatureName_MSAARenderToSingleSampled
         | F::WGPUFeatureName_D3D11MultithreadProtected
         | F::WGPUFeatureName_ANGLETextureSharing
@@ -267,7 +276,6 @@ pub unsafe extern "C" fn wgpuDeviceHasFeature(
         | F::WGPUFeatureName_StaticSamplers
         | F::WGPUFeatureName_YCbCrVulkanSamplers
         | F::WGPUFeatureName_ShaderModuleCompilationOptions
-        | F::WGPUFeatureName_DawnLoadResolveTexture
         | F::WGPUFeatureName_DawnPartialLoadResolveTexture
         | F::WGPUFeatureName_MultiDrawIndirect
         | F::WGPUFeatureName_DawnTexelCopyBufferRowAlignment

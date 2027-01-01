@@ -15,7 +15,7 @@ The table lists every feature that Skia's Dawn backend queries at m158, in
 `src/gpu/graphite/dawn/DawnCaps.cpp` and in the format table of `DawnGraphiteUtils.cpp`. A
 standard feature is part of the WebGPU specification. A Dawn feature is an extension that only
 Dawn defines. A reported feature is one for which the shim answers `true` when the device has the
-`wgpu` counterpart in the third column.
+`wgpu` counterpart in the third column. An emulated feature is one that the shim implements itself.
 
 | Feature | Kind | `wgpu` counterpart | Status | What Skia does without it |
 |---|---|---|---|---|
@@ -30,9 +30,10 @@ Dawn defines. A reported feature is one for which the shim answers `true` when t
 | `Float32Blendable` | standard | `FLOAT32_BLENDABLE` | reported | Skia cannot blend into 32-bit float render targets. |
 | `TextureFormatsTier1`, `TextureFormatsTier2` | standard | none | not reported | Skia lacks the render, multisample, and storage capabilities that the tiers add to some formats. |
 | `Unorm16TextureFormats` | Dawn | `TEXTURE_FORMAT_16BIT_NORM` | not reported | Skia cannot use the 16-bit normalized formats. |
-| `TransientAttachments` | Dawn | `TextureUsages::TRANSIENT_ATTACHMENT` | not reported | MSAA attachments have backing memory, which costs memory and bandwidth on Apple and other tile-based GPUs. |
+| `TransientAttachments` | Dawn | `TextureUsages::TRANSIENT_ATTACHMENT` | reported with `DawnLoadResolveTexture` | MSAA attachments have backing memory, which costs memory and bandwidth on Apple and other tile-based GPUs. |
 | `MSAARenderToSingleSampled` | Dawn | none | not reported | Skia renders into a separate MSAA texture and resolves it into the target. |
-| `DawnLoadResolveTexture`, `DawnPartialLoadResolveTexture` | Dawn | none | not reported | Skia loads the target into the MSAA attachment and resolves it in separate render passes. |
+| `DawnLoadResolveTexture` | Dawn | none | emulated | Skia loads the target into the MSAA attachment and resolves it in separate render passes, which needs `TEXTURE_BINDING` on the target. |
+| `DawnPartialLoadResolveTexture` | Dawn | none | not reported | The MSAA attachment has the size of the target, and the load covers all of it. |
 | `RenderPassRenderArea` | Dawn | none | not reported | A render pass cannot be limited to the area that Skia draws into. |
 | `DawnAllowUndefinedLoadStoreOp` | Dawn | `LoadOp::DontCare`, behind an unsafe token | not reported | Skia clears an attachment whose previous contents it discards, instead of leaving them undefined. |
 | `BufferMapExtendedUsages` | Dawn | `MAPPABLE_PRIMARY_BUFFERS`, which `wgpu` warns is slow on GPUs with their own memory | reported | Skia cannot map vertex, index, and uniform buffers, and uploads their data through transfer buffers. |
@@ -46,16 +47,34 @@ GPUs that share memory with the CPU, and `wgpu` warns that it is slow on GPUs wi
 memory. The shim reports it when the application requested `MAPPABLE_PRIMARY_BUFFERS` for its
 device, so the application makes that trade-off, as it does for every reported feature.
 
-Three features that the shim does not report have a `wgpu` counterpart, but reporting them would
+When Skia renders with MSAA into a target whose contents must be preserved, for example to draw
+a path, it first loads the target into the MSAA attachment. With `DawnLoadResolveTexture`, it uses
+the `ExpandResolveTexture` load op for that. Without it, Skia falls back to its own emulation
+(`emulateLoadMSAAFromResolveAndBeginRenderPassEncoder` in `DawnCommandBuffer.cpp`): it samples the
+target in a separate pass, stores the MSAA attachment, and resolves it in another pass. That needs
+`TEXTURE_BINDING` on the target, which a display's scanout buffer often doesn't have. It also costs
+a round trip of the MSAA attachment through memory.
+
+wgpu has no such load op, and it can't sample a texture in the pass that resolves into it. So the
+shim emulates the load op (`src/shim/expand_resolve.rs`). Before the pass, it copies the target
+into a temporary texture, using `COPY_SRC`, or an extra pass if the target only has
+`TEXTURE_BINDING`. wgpu rejects that extra pass with a validation error for a target with neither,
+as it rejects Skia's own emulation. The pass then starts with a cleared MSAA attachment, and its first draw fills it
+from the copy. Since the MSAA contents never leave the pass, the shim also reports
+`TransientAttachments`. wgpu requires transient attachments to be cleared on load and discarded on
+store, which is what the emulation does.
+
+The shim reports both features on Vulkan, Metal, and DX12 only. wgpu's GL backend multisamples with
+renderbuffers that it resolves itself, and the browser's WebGPU may not support transient
+attachments.
+
+`DawnPartialLoadResolveTexture` would let Skia use an MSAA attachment smaller than the target, and
+load and resolve only the area it draws to. wgpu always resolves the whole attachment into a target
+of the same size, so the shim doesn't report it, and the emulation always covers the whole target.
+
+Two features that the shim does not report have a `wgpu` counterpart, but reporting them would
 let Skia make calls that `wgpu` rejects or that break `wgpu`'s safety contract:
 
-- `TransientAttachments`: Skia makes its MSAA attachments transient when the device reports this
-  feature, and it then expects to load the target into them with `DawnLoadResolveTexture`. Without
-  that feature, Skia emulates the load and stores into the MSAA attachment between passes
-  (`emulateLoadMSAAFromResolveAndBeginRenderPassEncoder` in `DawnCommandBuffer.cpp`). `wgpu`
-  allows a transient attachment only with a clearing load and a discarding store, so the shim can
-  report `TransientAttachments` only together with a counterpart of `DawnLoadResolveTexture`, which
-  `wgpu` lacks.
 - `Unorm16TextureFormats`: Skia then renders into, blends, multisamples, and resolves the 16-bit
   normalized formats (`DawnGraphiteUtils.cpp`). `TEXTURE_FORMAT_16BIT_NORM` guarantees only
   sampling, multisampling, and storage for them. The other capabilities depend on the adapter and
@@ -80,7 +99,8 @@ cost more than it gains:
   The recommendation is to add that only when an application needs these color types on the GPU.
 - `DawnAllowUndefinedLoadStoreOp` gains little. It replaces a clear with an undefined load in
   opaque layers, in explicit discards, and in the MSAA attachment of a target that is cleared or
-  discarded. When the target is loaded, Skia's load emulation loads the MSAA attachment anyway.
+  discarded. When the target is loaded, the `ExpandResolveTexture` emulation fills the MSAA
+  attachment anyway.
   Tile-based GPUs clear for free when a tile starts, and most desktop GPUs clear through metadata
   only. Skia also does not uphold `wgpu`'s contract. An opaque layer starts out undefined, and Skia
   composites the whole layer although the application may have drawn into only part of it.
